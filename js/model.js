@@ -9,8 +9,9 @@ import { normalizeNutrition, normalizeIntake } from './nutrition.js';
 import { normalizeSplits } from './splits.js';
 import { LIMITS, safeKey } from './importguard.js';
 import { normalizeCardio, migrateTreadmillMinutes, isCardioItem, normalizeCardioItem, cardioItem, addLegacyTreadmill } from './cardio.js';
+import { normalizeWarmup } from './warmup.js';
 
-export const APP_VERSION = '1.16.0'; // keep in sync with VERSION in sw.js (a test checks this)
+export const APP_VERSION = '1.17.0'; // keep in sync with VERSION in sw.js (a test checks this)
 export const SCHEMA_VERSION = 12;
 
 // Session types are data since v7 (js/types.js): ids are stable, names and colours are editable.
@@ -44,6 +45,7 @@ export const DEFAULT_SETTINGS = {
   autoStartRest: true, // start the rest countdown when a set is ticked (today only)
   timerPreset: 90, // last-used preset on the Timer tab
   keepAwake: false, // Screen Wake Lock while a workout is open
+  requireWarmup: false, // today's set controls stay off until the warm-up is ticked (warmup.js)
   weeklyMin: null, // sessions per week that count as a good week; null = the planned sessions
   appearance: 'system', // 'system' | 'light' | 'dark' (also kept in localStorage to apply before first paint)
   muscleTarget: 10, // weekly sets per muscle group (body map), unless muscleTargets has its own number
@@ -398,10 +400,17 @@ export function normalizeSession(raw) {
     notes: typeof raw.notes === 'string' ? raw.notes.slice(0, 10000) : '',
     startedAt: Number.isFinite(raw.startedAt) && raw.startedAt > 0 ? raw.startedAt : null,
     finishedAt: Number.isFinite(raw.finishedAt) && raw.finishedAt > 0 ? raw.finishedAt : null,
+    ...warmupField(raw.warmup),
     createdAt: ts(raw.createdAt),
     updatedAt: ts(raw.updatedAt),
   };
 }
+
+/** Optional `warmup` (1.17, warmup.js): kept when valid, absent otherwise, so older records need no migration. */
+const warmupField = (raw) => {
+  const warmup = normalizeWarmup(raw);
+  return warmup ? { warmup } : {};
+};
 
 /** One session per day: fold b into a (used when an import has two sessions on one date). */
 export function mergeSessions(a, b) {
@@ -417,6 +426,7 @@ export function mergeSessions(a, b) {
     type: typeA ?? b.type ?? a.type,
     exercises,
     notes: [a.notes, b.notes].filter((n) => n.trim()).join('\n\n'),
+    ...warmupField(a.warmup ?? b.warmup),
     updatedAt: Math.max(a.updatedAt, b.updatedAt),
   };
 }
@@ -664,7 +674,7 @@ export function pickSettings(raw) {
   const rest = normalizeRest(raw?.defaultRestSeconds);
   if (rest != null) out.defaultRestSeconds = rest;
   if (WEIGHT_STEPS_ALL.includes(Number(raw?.weightStep))) out.weightStep = Number(raw.weightStep);
-  for (const k of ['timerSound', 'timerVibrate', 'autoStartRest', 'keepAwake']) {
+  for (const k of ['timerSound', 'timerVibrate', 'autoStartRest', 'keepAwake', 'requireWarmup']) {
     if (typeof raw?.[k] === 'boolean') out[k] = raw[k];
   }
   const preset = intIn(raw?.timerPreset, 5, 900);

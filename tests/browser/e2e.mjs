@@ -241,7 +241,7 @@ await sleep(600);
 const migrated = await sessionOf('2026-11-13');
 check(migrated?.v === SCHEMA && migrated.exercises[0].note === '' && migrated.finishedAt === null, `v3 backup imported and migrated to v${SCHEMA}`);
 check(!(await exists('#timer-sound')) && !(await ev(`[...document.querySelectorAll('button')].some(b => /Test the timer/.test(b.textContent))`)), 'Settings has no timer sound toggle or timer test');
-check((await ev(`[...document.querySelectorAll('.settings-view h2')].map(h => h.textContent).join('|')`)).replace('|App|', '|') === 'Profile|Nutrition|Appearance|Stats|Backup|Preferences|Weekly sets per muscle|About|Erase', 'Settings sections incl. Profile and weekly muscle targets and About');
+check((await ev(`[...document.querySelectorAll('.settings-view h2')].map(h => h.textContent).join('|')`)).replace('|App|', '|') === 'Profile|Nutrition|Appearance|Stats|Backup|Preferences|Workout|Weekly sets per muscle|About|Erase', 'Settings sections incl. Profile, Workout, weekly muscle targets and About');
 check(await ev(`[...document.querySelectorAll('#backup button')].some(b => b.textContent.includes('CSV'))`), 'CSV export next to the JSON backup');
 
 // ---------------- calendar: plates ----------------
@@ -1745,6 +1745,168 @@ await ev(`document.querySelectorAll('[data-exid] .tick')[1].click(); true`);
 await sleep(400);
 check(!(await visible('.rest-bar')) && (await ev(`import('./js/timer.js').then((t) => t.getRest() === null)`)) && (await sessionOf(TODAY)).finishedAt > 0,
   'the final set completes the workout: no rest bar (and the earlier rest stops)');
+
+// ---------------- warm-up: step one of today's workout (1.17) ----------------
+// Today: Squat 3 × 100 kg, DB Chest Press 2 × 30 kg, nothing ticked. kg and a 2.5 kg step, so the ramp-up numbers are known.
+const warmupDay = () => ev(`Promise.all([import('./js/store.js'), import('./js/model.js'), import('./js/timer.js')]).then(async ([m, model, t]) => {
+  t.stopRest();
+  await m.saveProfile({ units: 'kg' }, { applySplit: false });
+  await m.saveSettings({ weightStep: 2.5 });
+  await m.deleteSession(${J(TODAY)});
+  const s = model.newSession(${J(TODAY)}, m.state.settings, 'Upper');
+  s.exercises = [model.newExercise('Squat', [1, 2, 3].map(() => ({ weight: 100, reps: 5 }))), model.newExercise('DB Chest Press', [1, 2].map(() => ({ weight: 30, reps: 8 })))];
+  await m.addSession(s);
+  return true; })`);
+const openToday = async () => { await go('#/'); await go(`#/day/${TODAY}`); await sleep(300); };
+const wu = () => sessionOf(TODAY).then((s) => s?.warmup ?? null);
+const ticksOff = () => ev(`[...document.querySelectorAll('[data-exid] .set-row .tick')].map(b => b.disabled)`);
+const lockHints = () => ev(`[...document.querySelectorAll('.lock-hint')].map(p => p.textContent.trim())`);
+// What the warm-up must never change: counts, volume, records, est. 1RM, body map, consistency.
+// The header clock against the real time since the stored start. It repaints once a second and shows whole seconds,
+// so it trails the real time by up to (but under) 2 s and never runs ahead.
+const clockVsStart = () => ev(`import('./js/store.js').then(m => { const t=document.querySelector('.hero-clock .num').textContent.split(':').map(Number);
+  return { shown: t[0] * 60 + t[1], real: (Date.now() - m.getSession(${J(TODAY)}).startedAt) / 1000 }; })`);
+const clockOk = (c) => c.shown >= 1 && c.shown <= c.real + 0.1 && c.real - c.shown < 2;
+const figures = () => ev(`Promise.all([import('./js/store.js'), import('./js/stats.js'), import('./js/volume.js')]).then(([m, st, v]) => {
+  const all = m.allSessions(); const s = m.getSession(${J(TODAY)});
+  return JSON.stringify({ count: st.sessionSetCount(s), volume: st.sessionVolume(s), records: st.exerciseRecords(all, 'squat', ${J(TODAY)}),
+    map: v.weeklySets(all, { today: ${J(TODAY)}, weekStartsOn: m.state.settings.weekStartsOn, groupsOf: m.groupsOf }),
+    cons: m.consistencyAnalysis(${J(TODAY)}), exercises: s.exercises.length }); })`);
+
+await warmupDay();
+await openToday();
+check(await ev(`document.querySelector('.ex-section').firstElementChild.matches('.warmup')`), 'warm-up: the first card on today’s workout, before any exercise');
+check(await ev(`(()=>{const t=document.querySelector('.warmup').textContent; return t.includes('5 min light cardio') && t.includes('Mobility: shoulders, elbows, hips, knees') && t.includes('Ramp-up sets: Squat') && t.includes('40 kg × 8, then 60 kg × 5')})()`),
+  `warm-up checklist from today’s lifts: cardio, their joints, 40%/60% ramp-up of the first lift (${await ev(`document.querySelector('.warmup-steps')?.innerText.replace(/\\n/g, ' | ')`)})`);
+check((await ev(`document.querySelectorAll('.warmup-steps li').length`)) === 3 && (await ev(`document.querySelector('.warmup-tick').getAttribute('role') === 'checkbox' && document.querySelector('.warmup-tick').getAttribute('aria-checked') === 'false'`)), 'shown as a checklist card with a checkbox');
+check((await text('.hero-count')) === '0 of 5 sets', `the warm-up is not a set: "${await text('.hero-count')}"`);
+check(J(await ticksOff()) === J([false, false, false, false, false]) && (await lockHints()).length === 0, 'setting off (the default): set controls work without the warm-up');
+await shot('59-day-warmup');
+
+// Settings → Workout → Require warm-up before logging.
+await go('#/settings');
+check((await text('#workout h2')) === 'Workout' && (await ev(`document.getElementById('require-warmup').checked`)) === false, 'Settings → Workout: “Require warm-up before logging”, off by default');
+await click('#require-warmup');
+await sleep(300);
+check((await store('m.state.settings.requireWarmup')) === true, 'switching it on is saved');
+await ev(`document.getElementById('workout').scrollIntoView({ block: 'center' }); true`);
+await sleep(150);
+await shot('61-settings-workout');
+
+await openToday();
+check(J(await ticksOff()) === J([true, true, true, true, true]) && (await ev(`[...document.querySelectorAll('[data-exid] .set-row .num-input, [data-exid] .set-row .step-btn, [data-exid] .add-set')].every(e => e.disabled)`)),
+  'locked: every set control is off until the warm-up is ticked');
+check(J(await lockHints()) === J(['Finish warm-up first', 'Finish warm-up first']) && (await ev(`document.querySelector('[data-exid] .tick').getAttribute('aria-describedby') === document.querySelector('[data-exid] .lock-hint').id`)),
+  `locked controls stay visible, with the hint “Finish warm-up first” (linked to them for screen readers) (${J(await lockHints())}, ${await ev(`document.querySelector('[data-exid] .tick').getAttribute('aria-describedby') + ' / ' + document.querySelector('[data-exid] .lock-hint')?.id`)})`);
+await ev(`document.querySelector('[data-exid] .tick').click(); true`);
+await sleep(200);
+check((await sessionOf(TODAY)).exercises[0].sets[0].done === false && (await sessionOf(TODAY)).startedAt === null, 'a locked tick does nothing');
+// Show the locked rows (the warm-up card's end, the hint and the disabled sets), not just the card.
+const lockedView = async () => { await ev(`document.querySelector('[data-exid]').scrollIntoView({ block: 'start' }); window.scrollBy(0, -160); true`); await sleep(200); };
+await lockedView();
+check(await ev(`(()=>{const r=document.querySelector('[data-exid] .lock-hint').getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight})()`), 'the lock hint is in view for the screenshot');
+await shot('60-day-warmup-locked');
+await ev('scrollTo(0, 0); true');
+
+// Start: the workout timer starts with the warm-up, so elapsed time includes it.
+await click('.warmup-start');
+await sleep(300);
+const started = await sessionOf(TODAY);
+check(started.startedAt > 0 && started.warmup?.startedAt === started.startedAt && started.warmup.done === false, 'Start starts the workout timer (stored with the warm-up)');
+check(!(await exists('.warmup-start')) && (await text('.warmup .ex-sub')) === 'In progress' && J(await ticksOff()) === J([true, true, true, true, true]), 'started is not done: still locked, card says “In progress”');
+await sleep(2200);
+{
+  const c = await clockVsStart();
+  check(clockOk(c) && c.real >= 2, `the header clock runs from the warm-up start (shows ${c.shown} s, ${c.real.toFixed(1)} s since Start)`);
+}
+
+// Refresh mid-workout: the timer keeps running and the warm-up state stays.
+await send('Page.reload', {});
+await sleep(1800);
+check((await ev('location.hash')) === `#/day/${TODAY}` && J(await wu()) === J(started.warmup) && (await sessionOf(TODAY)).startedAt === started.startedAt, 'refresh mid-workout: the warm-up and the start time are kept');
+check((await text('.warmup .ex-sub')) === 'In progress' && !(await exists('.warmup-start')) && J(await ticksOff()) === J([true, true, true, true, true]), 'refresh: still in progress and still locked');
+await sleep(1100);
+{
+  const c = await clockVsStart();
+  check(clockOk(c) && c.real >= 4, `refresh: the clock keeps counting from the warm-up start (shows ${c.shown} s, ${c.real.toFixed(1)} s since Start)`);
+}
+const before = await figures();
+
+// Tick: done, unlocked, and the first exercise comes into view.
+await click('.warmup-tick');
+await sleep(700);
+check((await ev(`document.querySelector('.warmup-tick').getAttribute('aria-checked')`)) === 'true' && (await wu()).done === true, 'ticking the warm-up marks it done (saved)');
+check(J(await ticksOff()) === J([false, false, false, false, false]) && (await lockHints()).length === 0, 'ticked: set controls unlock');
+check(!(await exists('.warmup-steps')) && (await text('.warmup .ex-sub')) === 'Done', 'the finished warm-up folds away, like a finished exercise');
+check(await ev(`(()=>{const c=document.querySelector('[data-exid]'); const r=c.getBoundingClientRect(); return r.top >= -1 && r.top < 140 && c.contains(document.activeElement) && document.activeElement.matches('.tick')})()`),
+  `ticking scrolls to the first exercise and focuses its first set (top ${await ev(`Math.round(document.querySelector('[data-exid]').getBoundingClientRect().top)`)})`);
+check((await figures()) === before, 'the warm-up changes no count, volume, record, est. 1RM, body map or consistency figure');
+await shot('62-day-warmup-done');
+
+// Log two sets, then untick the warm-up (a mis-tap): nothing logged is lost.
+for (const i of [0, 1]) { await ev(`document.querySelectorAll('[data-exid] .set-row .tick')[${i}].click(); true`); await sleep(350); }
+check((await text('.hero-count')) === '2 of 5 sets', `two sets logged: "${await text('.hero-count')}"`);
+const logged = await figures();
+await ev(`document.querySelector('.warmup').scrollIntoView({ block: 'start' }); true`);
+await click('.warmup-tick');
+await sleep(500);
+const after = await sessionOf(TODAY);
+check(after.warmup.done === false && after.exercises[0].sets.filter((x) => x.done).length === 2 && (await text('.hero-count')) === '2 of 5 sets', 'unticking is allowed and never deletes logged sets');
+check(J(await lockHints()) === J(['Finish warm-up first', 'Finish warm-up first']) && (await ev(`document.querySelectorAll('[data-exid] .set-row .tick')[0].getAttribute('aria-pressed')`)) === 'true', `unticked: locked again, the logged sets still shown ticked (${J(await lockHints())})`);
+check((await figures()) === logged, 'unticking changes no figure either');
+await click('.warmup-tick');
+await sleep(600);
+
+// Backup: the warm-up travels with its workout in the JSON backup and comes back on import.
+const expW = await ev(`import('./js/store.js').then(m => JSON.parse(JSON.stringify(m.exportPayload())))`);
+const wuOut = expW.sessions.find((x) => x.date === TODAY)?.warmup;
+check(wuOut?.done === true && wuOut.startedAt === started.startedAt && expW.settings.requireWarmup === true, 'JSON backup includes the warm-up and the setting');
+const reW = await ev(`import('./js/model.js').then(m => m.migrateBackup(${J(expW)}))`);
+check(J(reW.sessions.find((x) => x.date === TODAY).warmup) === J(wuOut) && reW.settings.requireWarmup === true, 'and they come back on import');
+
+// Never on past or planned days, even with the setting on.
+await ev(`Promise.all([import('./js/store.js'), import('./js/model.js')]).then(async ([m, model]) => {
+  const s = model.newSession('2026-11-19', m.state.settings, 'Upper');
+  s.exercises = [model.newExercise('Squat', [{ weight: 100, reps: 5 }])];
+  await m.addSession(s); return true; })`);
+await go('#/day/2026-11-19');
+check(!(await exists('.warmup')) && (await lockHints()).length === 0 && J(await ticksOff()) === J([false]), 'past day: no warm-up card and nothing locked');
+await ev(`import('./js/store.js').then((m) => m.deleteSession('2026-11-19'))`);
+const futureDay = await ev(`Promise.all([import('./js/store.js'), import('./js/plan.js'), import('./js/dates.js'), import('./js/types.js')]).then(([m, p, d, t]) => {
+  for (let i = 1; i < 30; i++) { const date = d.addDays(${J(TODAY)}, i); if (t.typeById(p.scheduledFor(date, m.state.schedule))?.kind === 'lift' && !m.getSession(date)) return date; } return null; })`);
+await go(`#/day/${futureDay}`);
+check(!!futureDay && !(await exists('.warmup')) && (await lockHints()).length === 0 && (await sessionOf(futureDay)) === null, `planned day (${futureDay}): no warm-up card, nothing locked, nothing saved`);
+
+// A workout logged without the warm-up (as an import would bring it) is never locked.
+await ev(`import('./js/store.js').then(async (m) => { const s = m.getSession(${J(TODAY)}); delete s.warmup; s.startedAt = null; await m.saveNow(s); return true; })`);
+await openToday();
+check((await lockHints()).length === 0 && J(await ticksOff()) === J([false, false, false, false, false]), 'today’s workout with sets logged and no warm-up (an import): not locked');
+
+// 320, 360 and 412 px: the card and the locked rows fit, every control is a 44 px target.
+for (const width of [320, 360, 412]) {
+  await send('Emulation.setDeviceMetricsOverride', { width, height: 780, deviceScaleFactor: 2, mobile: true });
+  await warmupDay();
+  await openToday();
+  let over = await overflowing();
+  const small = await ev(`[...document.querySelectorAll('.warmup button, [data-exid] .set-row button, [data-exid] .add-set')].filter(b => b.offsetParent && b.getBoundingClientRect().height < 44).map(b => b.className)`);
+  check((await ev(`document.documentElement.scrollWidth <= innerWidth`)) && over.length === 0 && small.length === 0,
+    `${width} px warm-up, locked: nothing spills, every control ≥ 44 px${over.length ? ` (${J(over)})` : ''}${small.length ? ` (small: ${J(small.slice(0, 3))})` : ''}`);
+  check(await ev(`(()=>{const w=document.querySelector('.warmup').getBoundingClientRect(), x=document.querySelector('[data-exid]').getBoundingClientRect(); return w.bottom <= x.top})()`), `${width} px: the warm-up sits above the first exercise`);
+  await lockedView();
+  await shot(`60-day-warmup-locked-${width}`);
+  await ev('scrollTo(0, 0); true');
+  await click('.warmup-start');
+  await sleep(300);
+  await click('.warmup-tick');
+  await sleep(700);
+  over = await overflowing();
+  check((await ev(`document.documentElement.scrollWidth <= innerWidth`)) && over.length === 0 && J(await ticksOff()) === J([false, false, false, false, false]), `${width} px warm-up done: unlocked, nothing spills${over.length ? ` (${J(over)})` : ''}`);
+  await ev('scrollTo(0, 0); true');
+  await sleep(150);
+  await shot(`62-day-warmup-done-${width}`);
+}
+await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+await ev(`import('./js/store.js').then(async (m) => { await m.saveSettings({ requireWarmup: false }); await m.deleteSession(${J(TODAY)}); return true; })`);
 
 check(externalRequests.length === 0, `no network calls outside the app${externalRequests.length ? `: ${externalRequests.slice(0, 3).join(', ')}` : ''}`);
 

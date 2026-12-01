@@ -159,6 +159,14 @@ export function renderSettings(root, section) {
       !wakeLockSupported()),
     h('p', { class: 'fine' }, `Units are ${wUnit()} (change them in Profile). Enter 0 for bodyweight sets. Timer sound, vibration and auto-start are on the Timer tab.`));
 
+  // ---- workout ----
+  const workout = h('section', { class: 'card', id: 'workout', 'aria-labelledby': 'workout-h' },
+    h('h2', { id: 'workout-h' }, 'Workout'),
+    switchRow('require-warmup', 'Require warm-up before logging',
+      'Set controls stay off until you tick today’s warm-up',
+      store.state.settings.requireWarmup === true,
+      async (e) => { await store.saveSettings({ requireWarmup: e.target.checked }); }),
+    h('p', { class: 'fine' }, 'Today only. Past and planned days, and workouts already logged without a warm-up (an import, say), are never locked.'));
 
   const updateBtn = h('button', {
     class: 'btn block',
@@ -245,7 +253,7 @@ export function renderSettings(root, section) {
 
   view.append(
     h('header', { class: 'topbar' }, h('h1', { tabindex: '-1' }, 'Settings')),
-    h('div', { class: 'stack' }, profileCard, nutritionRow, appearance, stats, backup, prefs, targetsCard, appCard, app, danger));
+    h('div', { class: 'stack' }, profileCard, nutritionRow, appearance, stats, backup, prefs, workout, targetsCard, appCard, app, danger));
   if (section === 'backup') requestAnimationFrame(() => backup.scrollIntoView({ block: 'start' }));
   if (section === 'targets') requestAnimationFrame(() => targetsCard.scrollIntoView({ block: 'start' }));
 

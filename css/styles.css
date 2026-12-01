@@ -1048,3 +1048,23 @@ html[data-framed] body { display: none !important; }
 .update-banner { flex-wrap: wrap; }
 .blocked { margin-top: 24px; gap: 14px; }
 .blocked h1 { font-size: 1.5rem; }
+
+/* ---------- Warm-up (1.17.0): step one of today's workout ---------- */
+.warmup { padding: 10px 8px 8px; gap: 10px; scroll-margin-top: 64px; }
+.warmup-tick[aria-checked="true"] .tick-ic { background: var(--c-block); box-shadow: none; color: #fff; animation: pop 0.28s ease-out; }
+.warmup-steps { list-style: none; margin: 0; padding: 0 4px; display: flex; flex-direction: column; gap: 10px; }
+.warmup-steps li { display: flex; gap: 10px; align-items: flex-start; }
+.ws-mark { flex: none; width: 12px; height: 12px; margin-top: 5px; border-radius: 4px; box-shadow: inset 0 0 0 2px var(--sec); }
+.warmup.complete .ws-mark { background: var(--c-block); box-shadow: none; }
+.ws-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ws-text strong { font-size: 0.9375rem; overflow-wrap: anywhere; }
+.ws-text span { color: var(--sec); font-size: 0.875rem; line-height: 1.35; }
+.warmup-start { min-height: 48px; }
+.lock-hint { display: flex; align-items: center; gap: 6px; margin: 0; padding: 0 4px; color: var(--sec); font-size: 0.875rem; font-weight: 700; }
+.lock-hint .icon { width: 18px; height: 18px; color: var(--c-block); flex: none; }
+:root[data-theme="dark"] .lock-hint .icon { color: var(--c); }
+.set-row .tick:disabled, .set-row .step-btn:disabled, .set-row .set-type:disabled, .add-set:disabled { opacity: 0.4; cursor: default; }
+.set-row .num-input:disabled { opacity: 0.55; -webkit-text-fill-color: currentColor; }
+@media (forced-colors: active) {
+  .warmup-tick[aria-checked="true"] .tick-ic { background: Highlight; color: HighlightText; }
+}

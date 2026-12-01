@@ -25,6 +25,7 @@ import { setKeepAwake, wakeLockSupported } from '../wakelock.js';
 import { todayISO, addDays, formatDayTitle, formatShort, monthOf, monthKey, relativeDay, isValidISODate } from '../dates.js';
 import { openExercisePicker } from './picker.js';
 import { groupIcon } from '../muscles.js';
+import { buildWarmup, showsWarmup, warmupOf, warmupLocks, startWarmup, setWarmupDone, WARMUP_HINT } from '../warmup.js';
 
 const REST_PRESETS = [45, 60, 90, 120, 180, 240];
 const SET_CYCLE = { working: 'warmup', warmup: 'failure', failure: 'working' };
@@ -250,6 +251,7 @@ export function renderDay(root, date) {
 
     exList = h('div', { class: 'ex-list' }, session.exercises.map((ex) => exerciseGroup(ex, list)));
     parts.push(h('section', { class: 'ex-section', 'aria-label': 'Exercises' },
+      showsWarmup(session, when) ? warmupCard() : null,
       exList,
       session.exercises.length ? null : h('p', { class: 'muted empty-ex' }, 'No exercises yet. Add one to get going.'),
       h('button', { class: 'add-row', onclick: addExerciseFlow, dataset: { fkey: 'add-exercise' } }, icon('plus'), 'Add exercise')));
@@ -378,6 +380,7 @@ export function renderDay(root, date) {
       session.exercises = [];
       session.startedAt = null;
       session.finishedAt = null;
+      delete session.warmup;
     } else {
       session.exercises = exercisesFromTemplate(t, store.state.templates, store.allSessions(), date, today);
     }
@@ -487,6 +490,68 @@ export function renderDay(root, date) {
     toast(first ? 'Nice, workout finished.' : 'Summary saved.');
   }
   const stat = (k, v) => h('div', {}, h('dt', {}, k), h('dd', { class: 'num' }, v));
+
+  // ---------- warm-up: step one of today's workout (warmup.js). Not a set: it's never in `exercises`, so no count,
+  // volume, PR, est. 1RM, body map or consistency figure can see it. ----------
+  const locked = () => warmupLocks(session, when, store.state.settings);
+
+  function warmupCard() {
+    const w = warmupOf(session);
+    const lifts = session.exercises.filter((e) => !isCardioExercise(e)).map((e) => ({
+      name: exLabel(e.name),
+      groups: store.groupsOf(e.name).primary,
+      weight: e.sets.find((x) => x.type !== 'warmup' && x.weight > 0)?.weight ?? null,
+      step: weightStepFor(e, store.state.settings),
+    }));
+    const steps = buildWarmup(lifts, { fmt: fmtWU });
+    const collapsed = (w.done && !expanded.has('warmup')) || shut.has('warmup');
+    const running = !!session.startedAt;
+    const sub = w.done ? 'Done' : running ? 'In progress' : 'About 10 minutes, before your first lift';
+    return h('article', { class: `card warmup${w.done ? ' complete' : ''}${collapsed ? ' collapsed' : ''}`, 'aria-label': 'Warm-up' },
+      h('header', { class: 'ex-head' },
+        h('button', {
+          class: 'ex-toggle', 'aria-expanded': String(!collapsed), dataset: { fkey: 'warmup:toggle' },
+          onclick: () => {
+            if (collapsed) { expanded.add('warmup'); shut.delete('warmup'); } else { expanded.delete('warmup'); if (!w.done) shut.add('warmup'); }
+            render();
+          },
+        },
+        h('span', { class: 'ex-tile' }, icon('stretching')),
+        h('span', { class: 'ex-text' }, h('h3', { class: 'ex-name' }, 'Warm-up'), h('span', { class: 'ex-sub' }, sub)),
+        icon(collapsed ? 'chevD' : 'chevU', 'ex-chev')),
+        h('button', {
+          class: 'tick warmup-tick', role: 'checkbox', 'aria-checked': String(w.done), 'aria-label': 'Warm-up done',
+          dataset: { fkey: 'warmup:done' }, onclick: () => toggleWarmup(!w.done),
+        }, h('span', { class: 'tick-ic' }, icon('check')))),
+      collapsed ? null : h('ul', { class: 'warmup-steps', 'aria-label': 'Warm-up checklist' }, steps.map((st) => h('li', { dataset: { step: st.id } },
+        h('span', { class: 'ws-mark', 'aria-hidden': 'true' }),
+        h('span', { class: 'ws-text' }, h('strong', {}, st.title), h('span', {}, st.detail))))),
+      collapsed || running || w.done ? null : h('button', {
+        class: 'btn session block warmup-start', dataset: { fkey: 'warmup:start' }, onclick: startWarmupNow,
+      }, icon('play'), 'Start'));
+  }
+
+  /** Start: the workout timer starts now (it's the session's own startedAt), so elapsed time includes the warm-up. */
+  async function startWarmupNow() {
+    Object.assign(session, startWarmup(session, Date.now()));
+    await structural();
+    view.querySelector('[data-fkey="warmup:done"]')?.focus({ preventScroll: true });
+  }
+
+  /** Tick: done, then bring the first open exercise into view. Untick is always allowed and never touches a set. */
+  async function toggleWarmup(done) {
+    Object.assign(session, setWarmupDone(session, done, Date.now()));
+    expanded.delete('warmup');
+    shut.delete('warmup');
+    if (done) buzz(12);
+    await structural();
+    if (!done) return;
+    const next = session.exercises.find((e) => !isExDone(e)) ?? session.exercises[0];
+    const card = next && view.querySelector(`[data-exid="${next.id}"]`);
+    if (!card) return;
+    card.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
+    (card.querySelector('.tick[aria-pressed="false"]') ?? card.querySelector('.ex-toggle'))?.focus({ preventScroll: true });
+  }
 
   // ---------- exercises ----------
   const targetText = (t) => {
@@ -657,6 +722,7 @@ export function renderDay(root, date) {
 
     const rest = restSecondsFor(ex, store.state.settings);
     const step = weightStepFor(ex, store.state.settings);
+    const lock = locked();
     art.append(...[
       h('div', { class: 'ex-info' },
         h('button', {
@@ -669,8 +735,9 @@ export function renderDay(root, date) {
       ex.note ? h('button', { class: 'ex-note', onclick: () => openExerciseSheet(ex, true) }, icon('note'), h('span', {}, ex.note)) : null,
       hintLine(ex, last, step),
       h('p', { class: 'pr-line', hidden: true }),
-      h('div', { class: 'sets', role: 'list' }, ex.sets.map((set, i) => setRow(ex, set, i, step))),
-      h('button', { class: 'btn ghost small add-set', dataset: { fkey: `${ex.id}:add` }, onclick: () => addSet(ex) }, icon('plus'), 'Add set'),
+      lock ? h('p', { class: 'lock-hint', id: `lock-${ex.id}` }, icon('lock'), h('span', {}, WARMUP_HINT)) : null,
+      h('div', { class: 'sets', role: 'list' }, ex.sets.map((set, i) => setRow(ex, set, i, step, lock))),
+      h('button', { class: 'btn ghost small add-set', dataset: { fkey: `${ex.id}:add` }, disabled: lock, onclick: () => addSet(ex) }, icon('plus'), 'Add set'),
     ].filter(Boolean));
     return art;
   }
@@ -729,8 +796,10 @@ export function renderDay(root, date) {
   /** Select the whole value on focus so typing replaces it (needs a tick on iOS). */
   function selectAll(e) { const el = e.target; setTimeout(() => el.select(), 0); }
 
-  function setRow(ex, set, i, step) {
+  function setRow(ex, set, i, step, lock = false) {
     const n = i + 1;
+    // Locked until the warm-up is ticked: the controls stay visible, with the hint above the sets.
+    const off = lock ? { disabled: true, 'aria-describedby': `lock-${ex.id}` } : {};
     const type = set.type ?? 'working';
     const row = h('div', { class: `set-row${set.done ? ' done' : ''} st-${type}`, role: 'listitem' });
     const repsHint = formatReps(ex.target);
@@ -738,7 +807,7 @@ export function renderDay(root, date) {
     const weightIn = h('input', {
       class: 'num-input', type: 'text', inputmode: 'decimal', autocomplete: 'off', enterkeyhint: 'next',
       placeholder: '–', 'aria-label': `${exLabel(ex.name)}, set ${n}, weight in ${wUnit()}`,
-      value: set.weight == null ? '' : fmtW(set.weight), dataset: { fkey: `${ex.id}:${i}:w` },
+      value: set.weight == null ? '' : fmtW(set.weight), dataset: { fkey: `${ex.id}:${i}:w` }, ...off,
       onfocus: selectAll,
       oninput: (e) => { set.weight = parseShownW(e.target.value); markValidity(e.target, set.weight); changed(); },
       onchange: (e) => { if (set.weight != null) e.target.value = fmtW(set.weight); },
@@ -747,7 +816,7 @@ export function renderDay(root, date) {
     const repsIn = h('input', {
       class: 'num-input', type: 'text', inputmode: 'numeric', pattern: '[0-9]*', autocomplete: 'off', enterkeyhint: 'next',
       placeholder: ex.target?.repsMin != null ? String(ex.target.repsMin) : '–', 'aria-label': `${exLabel(ex.name)}, set ${n}, reps${repsHint ? ` (target ${repsHint})` : ''}`,
-      value: set.reps ?? '', dataset: { fkey: `${ex.id}:${i}:r` },
+      value: set.reps ?? '', dataset: { fkey: `${ex.id}:${i}:r` }, ...off,
       onfocus: selectAll,
       oninput: (e) => { set.reps = parseReps(e.target.value); markValidity(e.target, set.reps); changed(); },
       onkeydown: enterToNext,
@@ -770,17 +839,17 @@ export function renderDay(root, date) {
       fit(repsIn);
       changed();
     };
-    const stepBtn = (ic, aria, fkey, fn) => h('button', { class: 'step-btn', 'aria-label': aria, dataset: { fkey }, onclick: fn }, icon(ic));
+    const stepBtn = (ic, aria, fkey, fn) => h('button', { class: 'step-btn', 'aria-label': aria, dataset: { fkey }, ...off, onclick: fn }, icon(ic));
 
     const tick = h('button', {
       class: 'tick', 'aria-pressed': String(!!set.done),
-      'aria-label': `${exLabel(ex.name)}, set ${n} done`, dataset: { fkey: `${ex.id}:${i}:d` },
+      'aria-label': `${exLabel(ex.name)}, set ${n} done`, dataset: { fkey: `${ex.id}:${i}:d` }, ...off,
       onclick: () => toggleDone(ex, set, i, row, tick),
     }, h('span', { class: 'tick-ic' }, icon('check')));
 
     row.append(
       h('button', {
-        class: 'set-type', dataset: { fkey: `${ex.id}:${i}:t` },
+        class: 'set-type', dataset: { fkey: `${ex.id}:${i}:t` }, ...off,
         'aria-label': `Set ${n}: ${SET_TYPE_LABEL[type]}. Change set type`,
         onclick: () => { set.type = SET_CYCLE[type]; structural(); },
       }, type === 'warmup' ? 'W' : type === 'failure' ? 'F' : String(n), h('span', { class: 'pr-mark' }, icon('trophy'))),
@@ -797,6 +866,7 @@ export function renderDay(root, date) {
   }
 
   function toggleDone(ex, set, i, row, tick) {
+    if (locked()) return;
     if (!set.done) {
       const missing = [set.weight == null ? 'a weight' : null, set.reps == null || set.reps === 0 ? 'reps' : null].filter(Boolean);
       if (missing.length) {
