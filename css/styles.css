@@ -1069,7 +1069,7 @@ html[data-framed] body { display: none !important; }
   .warmup-tick[aria-checked="true"] .tick-ic { background: Highlight; color: HighlightText; }
 }
 
-/* ---------- 1.18.0: warm-up times, reorder, next-set targets, volume PRs, search ---------- */
+/* ---------- 1.18.0: reorder, next-set targets, volume PRs, search ---------- */
 /* Drag handle: a slim grip at the start of each card's header (24 px wide, full 44 px tall target). */
 .drag-handle { flex: none; display: grid; place-items: center; width: 24px; min-height: 44px; margin-left: -4px; padding: 0; border: 0; border-radius: 8px;
   background: none; color: var(--sec); cursor: grab; touch-action: none; }
@@ -1077,17 +1077,9 @@ html[data-framed] body { display: none !important; }
 .drag-handle:active { cursor: grabbing; color: var(--text); }
 .ex-list > .dragging { position: relative; z-index: 5; box-shadow: var(--shadow); transition: none; opacity: 0.96; }
 .menu-item:disabled { opacity: 0.4; cursor: default; }
-/* Warm-up times: Start · End · duration */
-.warmup-times { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 4px; }
-.wt-time { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 0; border-radius: var(--r-pill);
-  background: var(--well); color: var(--text); cursor: pointer; font-size: 0.875rem; }
-.wt-time .wt-label { color: var(--sec); font-weight: 600; }
-.wt-time strong { font-size: 1rem; }
+/* Warm-up: the live time while it runs (1.19.1: no clock times) */
+.warmup-live { display: flex; margin: 0; padding: 0 4px; }
 .wt-dur { margin-left: auto; color: var(--sec); font-weight: 700; font-size: 0.875rem; }
-.wt-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.wt-fields input { width: 100%; box-sizing: border-box; min-height: 48px; }
-.form-error { margin: 0; color: var(--danger); font-weight: 700; }
-.form-error[hidden] { display: none; }
 /* Next-set target under each set row */
 .set-target { grid-column: 1 / -1; display: flex; align-items: center; gap: 4px; margin: -2px 0 0 26px; color: var(--sec); font-size: 0.8125rem; font-weight: 600; }
 .set-target[hidden] { display: none; }

@@ -1,9 +1,9 @@
-// 1.18: warm-up times, reordering a day, exercise search, Volume PRs, next-set targets.
+// 1.18: warm-up times (typing them removed in 1.19.1), reordering a day, exercise search, Volume PRs, next-set targets.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  hhmm, timeOnDate, checkWarmupTimes, setWarmupTimes, setWarmupDone, startWarmup, warmupDuration, workoutStartedAt, workoutElapsed,
+  setWarmupDone, startWarmup, warmupDuration, workoutStartedAt, workoutElapsed,
   normalizeWarmup, warmupLocks, warmupPos, setWarmupPos, buildWarmup, showsWarmup,
 } from '../js/warmup.js';
 import {
@@ -30,18 +30,8 @@ const day = (date, sets, name = 'Squat', extra = {}) => ({
 // =====================================================================================================
 // 1. Warm-up times
 // =====================================================================================================
-test('warm-up times: hh:mm both ways, on the session’s own date', () => {
-  assert.equal(hhmm(at(9, 5)), '09:05');
-  assert.equal(hhmm(at(23, 59)), '23:59');
-  assert.equal(hhmm(null), '');
-  assert.equal(timeOnDate(TODAY, '09:05'), at(9, 5));
-  assert.equal(timeOnDate('2026-11-19', '18:30'), new Date(2026, 10, 19, 18, 30).getTime());
-  for (const bad of ['', '9:5', '24:00', '12:60', 'nine', null]) assert.equal(timeOnDate(TODAY, bad), null, String(bad));
-  assert.equal(timeOnDate('nope', '09:00'), null);
-});
-
 test('warm-up times: Start and tick set them; the duration follows', () => {
-  const s = day(TODAY, [W(100, 5, { done: false })]);
+  const s = day(TODAY, [W(100, 5)]);
   Object.assign(s, startWarmup(s, at(9, 0)));
   assert.equal(warmupDuration(s, at(9, 4)), 4 * 60000, 'running: start to now');
   Object.assign(s, setWarmupDone(s, true, at(9, 12)));
@@ -50,54 +40,27 @@ test('warm-up times: Start and tick set them; the duration follows', () => {
   assert.equal(warmupDuration(day(TODAY, []), at(9, 0)), null, 'not started');
 });
 
-test('warm-up times: typed in after the fact; checks', () => {
-  const now = at(10, 0);
-  assert.equal(checkWarmupTimes(at(9, 0), at(9, 10), now), null);
-  assert.equal(checkWarmupTimes(at(9, 0), null, now), null, 'a start alone is fine');
-  assert.equal(checkWarmupTimes(null, null, now), null, 'clearing both is fine');
-  assert.match(checkWarmupTimes(null, at(9, 10), now), /start time too/);
-  assert.match(checkWarmupTimes(at(9, 10), at(9, 0), now), /before the start/);
-  assert.match(checkWarmupTimes(at(10, 30), null, now), /hasn’t happened/);
-  assert.match(checkWarmupTimes(at(9, 0), at(10, 5), now), /hasn’t happened/);
-  const s = day(TODAY, [W(100, 5)]);
-  Object.assign(s, setWarmupTimes(s, at(8, 50), at(9, 2)));
-  assert.deepEqual(s.warmup, { done: true, startedAt: at(8, 50), endedAt: at(9, 2), manual: true }, 'an end time marks it done');
-  Object.assign(s, setWarmupTimes(s, at(8, 50), null));
-  assert.equal(s.warmup.done, false, 'clearing the end time: not done');
-  assert.equal('endedAt' in s.warmup, false);
-  assert.equal(s.exercises[0].sets.length, 1, 'sets untouched');
-});
-
 test('total workout time runs from the warm-up start to the finish, warm-up included', () => {
-  // Start tapped at 9:00, finished 10:00: an hour.
   const a = day(TODAY, [W(100, 5)]);
+  a.finishedAt = at(10, 0);
   Object.assign(a, startWarmup(a, at(9, 0)));
   Object.assign(a, setWarmupDone(a, true, at(9, 10)));
-  a.finishedAt = at(10, 0);
   assert.equal(workoutStartedAt(a), at(9, 0));
   assert.equal(workoutElapsed(a, at(11, 0)), 60 * 60000, 'to the finish, not to now');
   // A set ticked at 9:20 before the warm-up was started at 9:30: the earlier one counts.
   const b = day(TODAY, [W(100, 5)], 'Squat', { startedAt: at(9, 20) });
   Object.assign(b, startWarmup(b, at(9, 30)));
   assert.equal(workoutStartedAt(b), at(9, 20));
-  // Typed in (1.18.1): a later warm-up start never cuts off the set ticked at 9:20; an earlier one moves the start.
-  Object.assign(b, setWarmupTimes(b, at(9, 25), at(9, 35)));
-  assert.equal(workoutStartedAt(b), at(9, 20));
-  Object.assign(b, setWarmupTimes(b, at(9, 10), at(9, 35)));
-  assert.equal(workoutStartedAt(b), at(9, 10));
-  assert.equal(b.startedAt, at(9, 10), 'the workout clock itself moves earlier');
-  // Forgot everything, typed it all in afterwards (no Start, nothing timed): still a total.
-  const c = day(TODAY, [W(100, 5)], 'Squat', { finishedAt: at(10, 30) });
-  assert.equal(workoutElapsed(c, at(11, 0)), null, 'never timed');
-  Object.assign(c, setWarmupTimes(c, at(9, 0), at(9, 15)));
+  // A 1.18 record with typed times still counts toward the total.
+  const c = day(TODAY, [W(100, 5)], 'Squat', { finishedAt: at(10, 30), warmup: { done: true, startedAt: at(9, 0), endedAt: at(9, 15), manual: true } });
   assert.equal(workoutElapsed(c, at(11, 0)), 90 * 60000);
 });
 
-test('an earlier day: ticking only changes the mark; its times stay as typed', () => {
+test('an earlier day with typed times (1.18): ticking and unticking keep them', () => {
   const s = day('2026-11-19', [W(100, 5)], 'Squat', { warmup: { done: false, startedAt: 1000, endedAt: 2000, manual: true } });
-  Object.assign(s, setWarmupDone(s, true, null));
+  Object.assign(s, setWarmupDone(s, true, at(9, 0), { clock: false }));
   assert.deepEqual(s.warmup, { done: true, startedAt: 1000, endedAt: 2000, manual: true });
-  Object.assign(s, setWarmupDone(s, false, null));
+  Object.assign(s, setWarmupDone(s, false, at(9, 1), { clock: false }));
   assert.deepEqual(s.warmup, { done: false, startedAt: 1000, endedAt: 2000, manual: true });
   assert.equal(s.startedAt, null);
 });

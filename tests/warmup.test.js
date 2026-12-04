@@ -99,16 +99,22 @@ test('Start keeps a timer that was already running', () => {
   assert.equal(s.warmup.startedAt, 5000);
 });
 
-test('ticking without Start starts both clocks; unticking stops neither and keeps every set', () => {
+test('ticking without Start starts the workout clock but invents no warm-up times; unticking stops nothing and keeps every set', () => {
   const s = day();
   s.exercises[0].sets[0].done = true;
   const sets = structuredClone(s.exercises);
   Object.assign(s, setWarmupDone(s, true, 2000));
-  assert.deepEqual(s.warmup, { done: true, startedAt: 2000, endedAt: 2000 }, '1.18: ticking sets the end time');
+  assert.deepEqual(s.warmup, { done: true, startedAt: null }, '1.19.1: no Start = End = now');
   assert.equal(s.startedAt, 2000);
   Object.assign(s, setWarmupDone(s, false, 8000));
-  assert.deepEqual(s.warmup, { done: false, startedAt: 2000 }, 'unticking clears the end time');
+  assert.deepEqual(s.warmup, { done: false, startedAt: null }, 'unticked: back to not started');
   assert.equal(s.startedAt, 2000);
+  // Started, then ticked: the end time is set; unticking clears it.
+  Object.assign(s, startWarmup(s, 9000));
+  Object.assign(s, setWarmupDone(s, true, 12000));
+  assert.deepEqual(s.warmup, { done: true, startedAt: 9000, endedAt: 12000 }, 'ticking sets the end time');
+  Object.assign(s, setWarmupDone(s, false, 13000));
+  assert.deepEqual(s.warmup, { done: false, startedAt: 9000 }, 'unticking clears the end time');
   assert.deepEqual(s.exercises, sets, 'logged sets untouched');
   // Unticking an untouched warm-up starts nothing.
   const u = day();

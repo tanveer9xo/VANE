@@ -27,8 +27,8 @@ import { todayISO, addDays, formatDayTitle, formatShort, monthOf, monthKey, rela
 import { openExercisePicker } from './picker.js';
 import { groupIcon } from '../muscles.js';
 import {
-  buildWarmup, showsWarmup, warmupOf, warmupLocks, startWarmup, setWarmupDone, WARMUP_HINT, hhmm, timeOnDate, checkWarmupTimes,
-  setWarmupTimes, warmupDuration, workoutElapsed, warmupPos, setWarmupPos, warmupState, startAction, tickAction, editorDefaults,
+  buildWarmup, showsWarmup, warmupOf, warmupLocks, startWarmup, setWarmupDone, WARMUP_HINT,
+  warmupDuration, warmupLiveMs, workoutElapsed, warmupPos, setWarmupPos, warmupState,
 } from '../warmup.js';
 
 const REST_PRESETS = [45, 60, 90, 120, 150, 180, 240];
@@ -518,11 +518,12 @@ export function renderDay(root, date) {
   const stat = (k, v) => h('div', {}, h('dt', {}, k), h('dd', { class: 'num' }, v));
 
   // ---------- warm-up: step one of every workout (warmup.js). Not a set: it's never in `exercises`, so no count,
-  // volume, PR, est. 1RM, body map or consistency figure can see it. One Start button and the tick (1.18.1):
-  //   today:     Start runs it (and the workout clock); the tick ends it, or asks for the times if it never started.
-  //   other day: Start and the tick open the times editor for that day.
+  // volume, PR, est. 1RM, body map or consistency figure can see it. One Start button and the tick, on every day
+  // (1.19.1): Start runs it, the tick ends it. No clock times are shown or typed; only the live "Running m:ss".
   // ----------
   const locked = () => warmupLocks(session, when, store.state.settings);
+  /** Start and the tick run the workout clock on today only (another day never gets today's clock). */
+  const clockOpt = () => ({ clock: when === 'today' });
 
   function warmupCard() {
     const w = warmupOf(session);
@@ -536,10 +537,9 @@ export function renderDay(root, date) {
     const steps = buildWarmup(lifts, { fmt: fmtWU, cardio: session.exercises.filter(isCardioExercise).map((e) => e.name) });
     const collapsed = (state === 'ended' && !expanded.has('warmup')) || shut.has('warmup');
     const dur = warmupDuration(session, Date.now());
-    // Short enough for one or two lines beside the grip, tick and menu at 320 px; the times sit in the card below.
+    // Short enough for one or two lines beside the grip, tick and menu at 320 px. A length, never a clock time.
     const sub = state === 'ended' ? (dur != null && w.endedAt != null ? `Done, ${fmtMinutes(dur)}` : 'Done')
-      : state === 'running' ? (when === 'today' ? `Since ${hhmm(w.startedAt)}` : `From ${hhmm(w.startedAt)}`) : 'About 10 min';
-    const live = when === 'today';
+      : state === 'running' ? 'In progress' : 'About 10 min';
     return h('article', { class: `card warmup st-${state}${state === 'ended' ? ' complete' : ''}${collapsed ? ' collapsed' : ''}`, 'aria-label': 'Warm-up', dataset: { card: WARMUP_ID, state } },
       h('header', { class: 'ex-head' },
         gripButton(WARMUP_ID, 'Warm-up'),
@@ -554,39 +554,24 @@ export function renderDay(root, date) {
         h('span', { class: 'ex-text' }, h('h3', { class: 'ex-name' }, 'Warm-up'), h('span', { class: 'ex-sub warmup-sub' }, sub)),
         icon(collapsed ? 'chevD' : 'chevU', 'ex-chev')),
         h('button', {
-          class: 'tick warmup-tick', role: 'checkbox', 'aria-checked': String(state === 'ended'),
-          'aria-label': tickAction(session, when) === 'edit' ? 'Warm-up done: enter its times' : 'Warm-up done',
+          class: 'tick warmup-tick', role: 'checkbox', 'aria-checked': String(state === 'ended'), 'aria-label': 'Warm-up done',
           dataset: { fkey: 'warmup:done' }, onclick: onWarmupTick,
         }, h('span', { class: 'tick-ic' }, icon('check'))),
         h('button', { class: 'icon-btn subtle', 'aria-label': 'Warm-up options', dataset: { fkey: 'warmup:more' }, onclick: openWarmupSheet }, icon('more'))),
       collapsed ? null : h('ul', { class: 'warmup-steps', 'aria-label': 'Warm-up checklist' }, steps.map((st) => h('li', { dataset: { step: st.id } },
         h('span', { class: 'ws-mark', 'aria-hidden': 'true' }),
         h('span', { class: 'ws-text' }, h('strong', {}, st.title), h('span', {}, st.detail))))),
-      // Not started: only the Start button (no End or Skip). Running: its start time and the live time. Ended: both times.
-      collapsed || state === 'idle' ? null : warmupTimes(w, state),
+      // Not started: only the Start button. Running: the live time. Ended: its length is in the line under the name.
+      collapsed || state !== 'running' ? null : h('p', { class: 'warmup-live' }, h('span', { class: 'wt-dur num', 'aria-live': 'off' }, warmupDurText())),
       collapsed || state !== 'idle' ? null : h('button', {
-        class: 'btn session block warmup-start', dataset: { fkey: 'warmup:start' }, onclick: onWarmupStart,
-      }, icon(live ? 'play' : 'clock'), live ? 'Start warm-up' : 'Add warm-up times'));
+        class: 'btn session block warmup-start', dataset: { fkey: 'warmup:start' }, onclick: startWarmupNow,
+      }, icon('play'), 'Start'));
   }
 
-  /** Start (and, once ended, End) as hh:mm buttons that open the times editor; the live time or the length. */
-  function warmupTimes(w, state) {
-    const time = (key, label, ms) => h('button', {
-      class: 'wt-time', type: 'button', dataset: { fkey: `warmup:${key}` }, onclick: () => editWarmupTimes(key),
-      'aria-label': `Warm-up ${label.toLowerCase()} ${hhmm(ms)}. Change`,
-    }, h('span', { class: 'wt-label' }, label), h('strong', { class: 'num' }, hhmm(ms)));
-    return h('div', { class: 'warmup-times' },
-      time('start', 'Start', w.startedAt),
-      state === 'ended' && w.endedAt != null ? time('end', 'End', w.endedAt) : null,
-      h('span', { class: `wt-dur num${state === 'running' && when === 'today' ? ' wt-live' : ''}`, 'aria-live': 'off' }, warmupDurText()));
-  }
-  /** Running today: the live time ("2:13"); ended: its length ("12 min"). */
+  /** Running: the live time ("Running 2:13"); nothing otherwise. */
   const warmupDurText = () => {
-    const state = warmupState(session);
-    const ms = warmupDuration(session, Date.now());
-    if (ms == null) return '';
-    if (state === 'running') return when === 'today' ? `Running ${formatElapsed(ms)}` : '';
-    return fmtMinutes(ms);
+    const ms = warmupLiveMs(session, Date.now());
+    return ms == null ? '' : `Running ${formatElapsed(ms)}`;
   };
   function paintWarmupClock() {
     const el = view.querySelector('.wt-dur');
@@ -596,81 +581,24 @@ export function renderDay(root, date) {
   function openWarmupSheet() {
     const order = cardOrder();
     const at = order.indexOf(WARMUP_ID);
-    sheet({
-      title: 'Warm-up',
-      build: (close) => h('div', { class: 'menu' },
-        menuItem('clock', 'Edit start and end times', () => { close(); editWarmupTimes('start'); }),
-        moveItems(WARMUP_ID, at, order.length, close)),
-    });
-  }
-
-  function onWarmupStart() {
-    if (startAction(session, when) === 'start') startWarmupNow();
-    else editWarmupTimes('start');
+    sheet({ title: 'Warm-up', build: (close) => h('div', { class: 'menu' }, moveItems(WARMUP_ID, at, order.length, close)) });
   }
 
   function onWarmupTick() {
-    const act = tickAction(session, when);
-    if (act === 'end') endWarmup();
-    else if (act === 'untick') untickWarmup();
-    else editWarmupTimes('end'); // never started (or another day): ask for the times instead of stamping Start = End = now
+    if (warmupState(session) === 'ended') untickWarmup();
+    else endWarmup();
   }
 
-  /**
-   * The times editor for this day's date, prefilled (warmup.js editorDefaults). An end time marks it done. Today,
-   * times can't be later than now. Saving moves the workout's start with the warm-up start (setWarmupTimes).
-   */
-  async function editWarmupTimes(focus = 'start') {
-    const d = editorDefaults(session, date, when, Date.now());
-    const before = warmupState(session);
-    const res = await sheet({
-      title: 'Warm-up times',
-      build: (close) => {
-        const st = h('input', { id: 'wu-start', type: 'time', value: hhmm(d.startedAt) });
-        const en = h('input', { id: 'wu-end', type: 'time', value: hhmm(d.endedAt) });
-        const err = h('p', { class: 'form-error', id: 'wu-err', role: 'alert', hidden: true });
-        requestAnimationFrame(() => (focus === 'end' ? en : st).focus());
-        return h('form', {
-          class: 'stack', noValidate: true,
-          onsubmit: (e) => {
-            e.preventDefault();
-            const a = st.value ? timeOnDate(date, st.value) : null;
-            const b = en.value ? timeOnDate(date, en.value) : null;
-            const msg = (st.value && a == null) || (en.value && b == null) ? 'Enter times as hh:mm.'
-              : checkWarmupTimes(a, b, when === 'today' ? Date.now() : Infinity);
-            if (msg) { err.textContent = msg; err.hidden = false; return; }
-            close({ a, b });
-          },
-        },
-        h('p', { class: 'muted' }, when === 'today'
-          ? 'When did the warm-up start and end? An end time marks it done. The workout’s total time includes it.'
-          : `The warm-up on ${formatDayTitle(date)}. An end time marks it done.`),
-        h('div', { class: 'wt-fields' },
-          h('div', { class: 'field' }, h('label', { for: 'wu-start', class: 'label' }, 'Start'), st),
-          h('div', { class: 'field' }, h('label', { for: 'wu-end', class: 'label' }, 'End'), en)),
-        err,
-        h('button', { class: 'btn primary block', type: 'submit' }, 'Save times'));
-      },
-    });
-    if (!res) return;
-    Object.assign(session, setWarmupTimes(session, res.a, res.b));
-    const endedNow = before !== 'ended' && warmupState(session) === 'ended';
-    if (endedNow) { expanded.delete('warmup'); shut.delete('warmup'); } else expanded.add('warmup');
-    await structural();
-    if (endedNow) { buzz(12); toNextExercise(); return; }
-    view.querySelector(`[data-fkey="warmup:${focus}"]`)?.focus({ preventScroll: true });
-  }
-
-  /** Start (today): the warm-up start time and the workout clock (the session's own startedAt) start now. */
+  /** Start: the warm-up starts now (and, today, the workout clock: the session's own startedAt). */
   async function startWarmupNow() {
-    Object.assign(session, startWarmup(session, Date.now()));
+    Object.assign(session, startWarmup(session, Date.now(), clockOpt()));
     await structural();
     view.querySelector('[data-fkey="warmup:done"]')?.focus({ preventScroll: true });
   }
 
-  /** Tick while running (today): the end time is now. The workout clock keeps running through the lifts. */
+  /** The tick: the end time is now (or just done, if it never started). The workout clock keeps running. */
   async function endWarmup() {
-    Object.assign(session, setWarmupDone(session, true, Date.now()));
+    Object.assign(session, setWarmupDone(session, true, Date.now(), clockOpt()));
     expanded.delete('warmup');
     shut.delete('warmup');
     buzz(12);
@@ -678,9 +606,9 @@ export function renderDay(root, date) {
     toNextExercise();
   }
 
-  /** Untick: not done. Today the end time clears (the start stays); another day keeps its typed times. Never a set. */
+  /** Untick: not done. The end time clears (the start stays). Never a set. */
   async function untickWarmup() {
-    Object.assign(session, setWarmupDone(session, false, when === 'today' ? Date.now() : null));
+    Object.assign(session, setWarmupDone(session, false, Date.now(), clockOpt()));
     expanded.add('warmup');
     await structural();
     view.querySelector('[data-fkey="warmup:done"]')?.focus({ preventScroll: true });
