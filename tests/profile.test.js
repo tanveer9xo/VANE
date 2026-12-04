@@ -69,12 +69,12 @@ test('templates: a missing step follows the default; the built-ins all do', () =
   assert.deepEqual(templatesFollowDefaultStep({ Push: [{ name: 'X', weightStep: 2.5 }] }, 2.5), { Push: [{ name: 'X', weightStep: null }] });
 });
 
-test('experience → step and rest, in either unit', () => {
-  assert.deepEqual(experienceSettings('new', 'kg'), { weightStep: 2.5, defaultRestSeconds: 90 });
-  assert.deepEqual(experienceSettings('mid', 'kg'), { weightStep: 2.5, defaultRestSeconds: 120 });
-  assert.deepEqual(experienceSettings('veteran', 'kg'), { weightStep: 1, defaultRestSeconds: 150 });
-  assert.deepEqual(experienceSettings('new', 'lb'), { weightStep: lb(5), defaultRestSeconds: 90 });
-  assert.deepEqual(experienceSettings('veteran', 'lb'), { weightStep: lb(2.5), defaultRestSeconds: 150 });
+test('experience → the step, in either unit (1.19: no longer a global rest; rest goes by exercise type)', () => {
+  assert.deepEqual(experienceSettings('new', 'kg'), { weightStep: 2.5 });
+  assert.deepEqual(experienceSettings('mid', 'kg'), { weightStep: 2.5 });
+  assert.deepEqual(experienceSettings('veteran', 'kg'), { weightStep: 1 });
+  assert.deepEqual(experienceSettings('new', 'lb'), { weightStep: lb(5) });
+  assert.deepEqual(experienceSettings('veteran', 'lb'), { weightStep: lb(2.5) });
   assert.deepEqual(experienceSettings(null), {});
   // The lb steps are valid settings (and survive a backup).
   for (const c of STEP_CHOICES.lb) assert.equal(pickSettings({ weightStep: c.kg }).weightStep, c.kg);
@@ -84,12 +84,12 @@ test('answers → settings: only changed answers apply; sessions per week sets t
   const s = { ...DEFAULT_SETTINGS };
   const p0 = { ...DEFAULT_PROFILE };
   assert.deepEqual(settingsForAnswers(p0, { ...p0, name: 'Sam', goal: 'muscle' }, s), {}, 'name and goal change wording, not settings');
-  assert.deepEqual(settingsForAnswers(p0, { ...p0, experience: 'veteran' }, s), { weightStep: 1, defaultRestSeconds: 150 });
+  assert.deepEqual(settingsForAnswers(p0, { ...p0, experience: 'veteran' }, s), { weightStep: 1 });
   assert.deepEqual(settingsForAnswers(p0, { ...p0, sessionsPerWeek: 4 }, s), { weeklyMin: 4 });
   assert.deepEqual(settingsForAnswers(p0, { ...p0, units: 'lb' }, s), { weightStep: lb(5) }, '2.5 kg ↔ 5 lb');
   assert.deepEqual(settingsForAnswers({ ...p0, units: 'lb' }, p0, { ...s, weightStep: lb(10) }), { weightStep: 5 }, '10 lb ↔ 5 kg');
   // Unit and experience together: experience wins, in the new unit.
-  assert.deepEqual(settingsForAnswers(p0, { ...p0, units: 'lb', experience: 'mid' }, s), { weightStep: lb(5), defaultRestSeconds: 120 });
+  assert.deepEqual(settingsForAnswers(p0, { ...p0, units: 'lb', experience: 'mid' }, s), { weightStep: lb(5) });
   // Same experience again: no reset of a rest time you changed since.
   assert.deepEqual(settingsForAnswers({ ...p0, experience: 'mid' }, { ...p0, experience: 'mid' }, { ...s, defaultRestSeconds: 75 }), {});
 });

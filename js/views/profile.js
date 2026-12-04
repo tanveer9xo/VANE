@@ -56,7 +56,7 @@ export function renderProfile(root) {
         h('p', { class: 'fine' }, 'Changes the wording of overload hints and which figure leads the weekly review.')),
       h('section', { class: 'card' },
         fieldset('Experience', 'experience', Object.entries(EXPERIENCE).map(([id, label]) => tile({ name: 'experience', value: id, label, compact: true, checked: p.experience === id, onpick: (v) => save({ experience: v }) }))),
-        h('p', { class: 'fine' }, `Sets the default −/+ step and rest time. Now: ${stepNow} steps, ${clock(s.defaultRestSeconds)} rest (also in Settings → Preferences).`)),
+        h('p', { class: 'fine' }, `Sets the default −/+ step. Now: ${stepNow} steps (also in Settings → Preferences). Rest goes by exercise type: Settings → Rest timer.`)),
       h('section', { class: 'card' },
         fieldset('Training split', 'split', Object.entries(SPLITS).map(([id, label]) => tile({
           name: 'split', value: id, label, compact: true, checked: p.split === id,

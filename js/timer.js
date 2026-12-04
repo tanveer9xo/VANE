@@ -224,7 +224,7 @@ function changed() {
 
 // ---------- the sticky bar shown on every screen except the Timer tab ----------
 function renderBar() {
-  if (!rest) { bar?.remove(); bar = null; document.body.classList.remove('has-rest', 'rest-next'); return; }
+  if (!rest) { bar?.remove(); bar = null; document.body.classList.remove('has-rest', 'rest-next'); document.body.style.removeProperty('--bar-h'); return; }
   const paused = rest.pausedLeft != null;
   const upNext = typeof rest.next === 'string' && rest.next ? rest.next : null;
   const next = h('div', { class: `rest-bar${rest.slug ? ` t-${rest.slug}` : ''}${upNext ? ' with-next' : ''}`, role: 'group', 'aria-label': 'Rest timer' },
@@ -236,12 +236,15 @@ function renderBar() {
     h('div', { class: 'rt-actions' },
       h('button', { class: 'rt-btn', 'aria-label': 'Add 15 seconds', onclick: () => adjustRest(15) }, '+15'),
       h('button', { class: 'rt-btn skip', 'aria-label': 'Skip rest', onclick: stopRest }, icon('skip'), 'Skip')),
-    // What's next gets its own full-width line, so the target is never cut off on a narrow phone.
+    // Which rest this is and what's next ("Rest, set 3 of 4 · Next 20 × 8", "Next exercise: Lat Pulldown · 40 × 8")
+    // gets its own full-width line (two at most), so it's never cut off on a narrow phone.
     upNext ? h('p', { class: 'rt-next num' }, upNext) : null);
   if (bar) bar.replaceWith(next); else document.body.append(next);
   bar = next;
   document.body.classList.add('has-rest');
   document.body.classList.toggle('rest-next', !!upNext);
+  // The page's bottom padding and the toasts sit above the bar: tell them its real height.
+  if (upNext) document.body.style.setProperty('--bar-h', `${bar.offsetHeight}px`); else document.body.style.removeProperty('--bar-h');
 }
 
 function paintBar() {

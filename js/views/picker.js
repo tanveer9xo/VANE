@@ -10,6 +10,7 @@ import { formatSets } from '../stats.js';
 import { formatShort } from '../dates.js';
 import { GROUPS, EQUIPMENT, equipmentLabel, groupsFromDataset } from '../muscles.js';
 import { itemWords, scoreItem } from '../search.js';
+import { MECHANICS, MECHANIC_LABEL, guessMechanic } from '../rest.js';
 
 const PAGE = 40;
 
@@ -194,6 +195,11 @@ export function openExercisePicker({ usage = new Map(), present = new Set(), las
      */
     function quickCreate(name) {
       let pick = muscle;
+      let mech = guessMechanic({ name }); // from the name ("… Row" = compound, "… Curl" = isolation); change it here
+      const mechEl = h('div', { class: 'filter-row wrap', role: 'radiogroup', 'aria-label': `${name}: compound or isolation` }, MECHANICS.map((m) => h('button', {
+        type: 'button', class: 'fchip', role: 'radio', 'aria-checked': String(m === mech), dataset: { mechanic: m },
+        onclick: () => { mech = m; mechEl.querySelectorAll('.fchip').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.mechanic === mech))); },
+      }, MECHANIC_LABEL[m])));
       const create = h('button', { type: 'button', class: 'btn primary block picker-quick-create', disabled: !pick }, icon('plus'), `Create custom exercise “${name}”`);
       const chipsEl = h('div', { class: 'filter-row wrap', role: 'radiogroup', 'aria-label': `Main muscle for ${name}` }, GROUPS.map((g) => h('button', {
         type: 'button', class: 'fchip', role: 'radio', 'aria-checked': String(g === pick), dataset: { value: g },
@@ -207,7 +213,7 @@ export function openExercisePicker({ usage = new Map(), present = new Set(), las
       create.addEventListener('click', async () => {
         if (!pick) return;
         try {
-          const rec = await store.createCustomExercise({ name, primary: pick });
+          const rec = await store.createCustomExercise({ name, primary: pick, mechanic: mech });
           result = rec.name;
           dlg.close();
         } catch (err) { toast(err.message); }
@@ -216,6 +222,8 @@ export function openExercisePicker({ usage = new Map(), present = new Set(), las
         h('p', { class: 'picker-new-q' }, `No exercise matches “${name}”.`),
         h('p', { class: 'label' }, 'Which muscle does it mainly train?'),
         chipsEl,
+        h('p', { class: 'label' }, 'Type (sets its rest)'),
+        mechEl,
         create,
         h('button', { type: 'button', class: 'btn subtle small', onclick: () => openCreate(name) }, 'More options'));
     }
@@ -235,6 +243,7 @@ export function openExercisePicker({ usage = new Map(), present = new Set(), las
             const rec = await store.createCustomExercise({
               name: nameIn.value, primary: form.querySelector('#cx-primary').value,
               secondary: form.querySelector('#cx-secondary').value || null, equipment: form.querySelector('#cx-equipment').value || null,
+              mechanic: form.querySelector('#cx-mechanic').value,
             });
             result = rec.name;
             dlg.close();
@@ -246,6 +255,9 @@ export function openExercisePicker({ usage = new Map(), present = new Set(), las
       select('cx-primary', 'Main muscle', GROUPS, (g) => g, true),
       select('cx-secondary', 'Also works (optional)', GROUPS, (g) => g, false),
       select('cx-equipment', 'Equipment (optional)', EQUIPMENT, equipmentLabel, false),
+      h('div', { class: 'field' },
+        h('label', { for: 'cx-mechanic', class: 'label' }, 'Type (sets its rest)'),
+        h('select', { id: 'cx-mechanic' }, MECHANICS.map((m) => h('option', { value: m, selected: m === guessMechanic({ name }) }, MECHANIC_LABEL[m])))),
       h('div', { class: 'row-btns' },
         h('button', { type: 'submit', class: 'btn primary' }, icon('plus'), 'Create exercise'),
         h('button', { type: 'button', class: 'btn subtle', onclick: () => { body.replaceChildren(...[createBtn, list].filter(Boolean)); input.focus(); } }, 'Back to list')));

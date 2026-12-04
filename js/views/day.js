@@ -2,7 +2,8 @@
 import { h, icon, plate, toast, confirmDialog, sheet } from '../ui.js';
 import * as store from '../store.js';
 import { exName as exLabel } from '../library.js';
-import { fmtW, fmtWU, parseShownW, shownVolume, wUnit, toShownW, fromShownW } from '../units.js';
+import { fmtW, fmtWU, parseShownW, shownVolume, wUnit, units, naturalStep, bumpWeight } from '../units.js';
+import { baseRest, restAfter, MECHANICS, MECHANIC_LABEL, restSettings } from '../rest.js';
 import { goalHint } from '../profile.js';
 import { activityFor, newCardioExercise, isCardioExercise, derive, FIELDS as CARDIO_FIELDS } from '../cardio.js';
 import { dUnit, spUnit, toShownD, fromShownD, fmtD, fmtSp } from '../units.js';
@@ -16,7 +17,7 @@ import {
   sessionSetCount, exerciseUsage, isLoggedSet, volumeCompare, volumePRsForSession,
 } from '../stats.js';
 import {
-  scheduledFor, exercisesFromTemplate, plannedExercise, templateItemFor, templateFor, restSecondsFor, weightStepFor,
+  scheduledFor, exercisesFromTemplate, plannedExercise, templateItemFor, templateFor, weightStepFor,
   copySessionTo, WARMUP_ID, moveItem, dayOrder, applyDayOrder, reorderTemplate,
 } from '../plan.js';
 import { suggest, setTargets, targetHit } from '../progression.js';
@@ -30,7 +31,7 @@ import {
   setWarmupTimes, warmupDuration, workoutElapsed, warmupPos, setWarmupPos, warmupState, startAction, tickAction, editorDefaults,
 } from '../warmup.js';
 
-const REST_PRESETS = [45, 60, 90, 120, 180, 240];
+const REST_PRESETS = [45, 60, 90, 120, 150, 180, 240];
 const SET_CYCLE = { working: 'warmup', warmup: 'failure', failure: 'working' };
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -530,7 +531,7 @@ export function renderDay(root, date) {
       name: exLabel(e.name),
       groups: store.groupsOf(e.name).primary,
       weight: e.sets.find((x) => x.type !== 'warmup' && x.weight > 0)?.weight ?? null,
-      step: weightStepFor(e, store.state.settings),
+      step: stepOf(e),
     }));
     const steps = buildWarmup(lifts, { fmt: fmtWU, cardio: session.exercises.filter(isCardioExercise).map((e) => e.name) });
     const collapsed = (state === 'ended' && !expanded.has('warmup')) || shut.has('warmup');
@@ -1000,15 +1001,16 @@ export function renderDay(root, date) {
     lastFor.set(ex.id, last);
     if (collapsed) return art;
 
-    const rest = restSecondsFor(ex, store.state.settings);
-    const step = weightStepFor(ex, store.state.settings);
+    const mech = store.mechanicFor(ex.name);
+    const rest = baseRest(ex, mech, store.state.settings);
+    const step = stepOf(ex);
     const lock = locked();
     const targets = targetsFor(ex);
     art.append(...[
       h('div', { class: 'ex-info' },
         h('button', {
           class: 'chip', dataset: { fkey: `${ex.id}:rest` }, onclick: () => openExerciseSheet(ex),
-          'aria-label': `Rest ${formatClock(rest * 1000)}. Change`,
+          'aria-label': `Rest ${formatClock(rest * 1000)} between sets (${ex.restSeconds != null ? 'this exercise' : `${MECHANIC_LABEL[mech]} default`}). Change`,
         }, icon('timer'), h('span', { class: 'num' }, formatClock(rest * 1000))),
         h('p', { class: 'last-time' }, lastAll
           ? ['Last ', h('span', { class: 'num' }, lastAll.sets.map((x) => `${x.type === 'warmup' ? 'W ' : ''}${formatSet(x, true)}`).join(', '))]
@@ -1049,8 +1051,14 @@ export function renderDay(root, date) {
       h('button', { class: 'icon-btn subtle small', 'aria-label': 'Dismiss suggestion', onclick: () => { ex.hintDismissed = true; structural(); } }, icon('x')));
   }
 
+  /**
+   * An exercise's menu: note, compound or isolation (sets its default rest), rest between sets (its own, or the
+   * default for its type), move, remove.
+   */
   function openExerciseSheet(ex, focusNote = false) {
-    const rest = restSecondsFor(ex, store.state.settings);
+    const mech = store.mechanicFor(ex.name);
+    const rs = restSettings(store.state.settings);
+    const typeRest = (m) => (m === 'compound' ? rs.restCompound : rs.restIsolation);
     sheet({
       title: exLabel(ex.name),
       build: (close) => {
@@ -1059,14 +1067,21 @@ export function renderDay(root, date) {
           oninput: (e) => { ex.note = cleanNote(e.target.value); changed(); },
         });
         if (focusNote) requestAnimationFrame(() => note.focus());
+        const preset = (sec, label, pressed, fn, key) => h('button', { class: 'preset num', 'aria-pressed': String(pressed), dataset: { rest: key }, onclick: fn }, label);
         return h('div', { class: 'stack' },
           h('div', { class: 'field' }, h('label', { for: 'ex-note', class: 'label' }, 'Note for next time'), note),
           h('div', { class: 'field' },
-            h('span', { class: 'label', id: 'rest-l' }, 'Rest after each set'),
-            h('div', { class: 'presets left', role: 'group', 'aria-labelledby': 'rest-l' }, REST_PRESETS.map((sec) => h('button', {
-              class: 'preset num', 'aria-pressed': String(sec === rest),
-              onclick: () => { ex.restSeconds = sec; close(); structural(); },
-            }, formatClock(sec * 1000))))),
+            h('span', { class: 'label', id: 'mech-l' }, 'Type'),
+            h('div', { class: 'seg', role: 'group', 'aria-labelledby': 'mech-l' }, MECHANICS.map((m) => h('button', {
+              class: 'seg-btn', 'aria-pressed': String(m === mech), dataset: { mechanic: m },
+              onclick: async () => { await store.setMechanic(ex.name, m); close(); },
+            }, MECHANIC_LABEL[m]))),
+            h('p', { class: 'fine' }, `Sets the default rest: Compound ${formatClock(rs.restCompound * 1000)}, Isolation ${formatClock(rs.restIsolation * 1000)}, +${formatClock(rs.restHeavyBonus * 1000)} on sets of 5 reps or fewer.`)),
+          h('div', { class: 'field' },
+            h('span', { class: 'label', id: 'rest-l' }, 'Rest between sets'),
+            h('div', { class: 'presets left', role: 'group', 'aria-labelledby': 'rest-l' },
+              preset(null, `Default ${formatClock(typeRest(mech) * 1000)}`, ex.restSeconds == null, () => { ex.restSeconds = null; close(); structural(); }, 'default'),
+              REST_PRESETS.map((sec) => preset(sec, formatClock(sec * 1000), sec === ex.restSeconds, () => { ex.restSeconds = sec; close(); structural(); }, String(sec))))),
           h('div', { class: 'menu' },
             moveItems(ex.id, cardOrder().indexOf(ex.id), cardOrder().length, close),
             ex.sets.length ? h('button', { class: 'menu-item', onclick: () => { close(); removeSet(ex, ex.sets.length - 1); } }, icon('minus'), h('span', {}, 'Remove last set')) : null,
@@ -1074,6 +1089,9 @@ export function renderDay(root, date) {
       },
     }).then(() => render());
   }
+
+  /** The −/+ step for an exercise in the shown unit: natural pound steps (2.5, 5, 10 lb) in lb (units.js). */
+  const stepOf = (ex) => naturalStep(weightStepFor(ex, store.state.settings), units());
 
   /** Select the whole value on focus so typing replaces it (needs a tick on iOS). */
   function selectAll(e) { const el = e.target; setTimeout(() => el.select(), 0); }
@@ -1085,7 +1103,7 @@ export function renderDay(root, date) {
   function targetsFor(ex) {
     if (when !== 'today' || isCardioExercise(ex)) return [];
     const last = lastFor.has(ex.id) ? lastFor.get(ex.id) : lastSetsFor(store.allSessions(), exerciseKey(ex.name), date, today);
-    return setTargets(last?.sets, ex.target, weightStepFor(ex, store.state.settings), ex.sets);
+    return setTargets(last?.sets, ex.target, stepOf(ex), ex.sets);
   }
 
   /** The line under a set: "Target 20 × 8", or once ticked "Target hit" / "Target was 20 × 8". */
@@ -1099,21 +1117,25 @@ export function renderDay(root, date) {
       : [h('span', { class: 'num' }, `${set.done ? 'Target was' : 'Target'} ${fmtTargetSet(t)}`)]));
   }
 
-  /** "Next: set 3, 20 × 8" for the rest bar: the next open set here, else the next open exercise ("Next: Squat, 100 × 5"). */
-  function nextUp(ex, i) {
-    const describe = (e, j, other) => {
-      const t = targetsFor(e)[j];
-      const what = other ? exLabel(e.name) : `set ${j + 1}`;
-      return `Next: ${what}${e.sets[j].type === 'warmup' ? ' (warm-up)' : ''}${t ? `, ${fmtTargetSet(t)}` : ''}`;
-    };
-    const here = ex.sets.findIndex((s, j) => j > i && !s.done);
-    const j = here >= 0 ? here : ex.sets.findIndex((s) => !s.done);
-    if (j >= 0) return describe(ex, j, false);
-    const k = session.exercises.indexOf(ex);
-    const nx = [...session.exercises.slice(k + 1), ...session.exercises.slice(0, k)].find((e) => !isExDone(e));
-    if (!nx) return null;
-    if (isCardioExercise(nx)) return `Next: ${nx.name}`;
-    return describe(nx, Math.max(0, nx.sets.findIndex((s) => !s.done)), true);
+  /**
+   * The rest after ticking set `i` (rest.js restAfter) and what the rest bar says:
+   *   between sets:      "Rest, set 3 of 4 · Next 20 × 8"
+   *   between exercises: "Next exercise: Lat Pulldown · 40 × 8"
+   * → { seconds, text } or null when nothing is left (no rest after the final set of the workout).
+   */
+  function restPlan(ex, i) {
+    const r = restAfter({ exercises: session.exercises, ex, i, mechanic: store.mechanicFor(ex.name), settings: store.state.settings, isDone: isExDone });
+    if (r.kind === 'none') return null;
+    if (r.kind === 'set') {
+      const t = targetsFor(ex)[r.setIndex];
+      const warm = ex.sets[r.setIndex].type === 'warmup' ? ' (warm-up)' : '';
+      return { seconds: r.seconds, text: `Rest, set ${r.setNo} of ${r.setCount}${warm}${t ? ` · Next ${fmtTargetSet(t)}` : ''}` };
+    }
+    const nx = r.next;
+    const name = isCardioExercise(nx) ? nx.name : exLabel(nx.name);
+    const j = isCardioExercise(nx) ? -1 : Math.max(0, nx.sets.findIndex((s) => !s.done));
+    const t = j >= 0 ? targetsFor(nx)[j] : null;
+    return { seconds: r.seconds, text: `Next exercise: ${name}${t ? ` · ${fmtTargetSet(t)}` : ''}` };
   }
 
   function setRow(ex, set, i, step, lock = false, target = null) {
@@ -1146,8 +1168,8 @@ export function renderDay(root, date) {
     [weightIn, repsIn].forEach((el) => { fit(el); el.addEventListener('input', () => fit(el)); });
     const bump = (field, delta) => {
       if (field === 'weight') {
-        // Round in the shown unit, so 135 lb + 5 lb is exactly 140 lb (stored as kg).
-        set.weight = Math.max(0, fromShownW(Math.round((toShownW(set.weight ?? 0) + toShownW(delta)) * 100) / 100));
+        // In lb it lands on whole pound steps (220.46 → 225 → 230 lb); stored as kg either way (units.js bumpWeight).
+        set.weight = bumpWeight(set.weight, Math.sign(delta), step, units());
         weightIn.value = fmtW(set.weight);
         markValidity(weightIn, set.weight);
       } else {
@@ -1222,7 +1244,9 @@ export function renderDay(root, date) {
       row.closest('.ex')?.querySelector('.hint')?.remove(); // the hint was about before you started
       if (when === 'today' && !session.startedAt) session.startedAt = Date.now();
       // No rest after the set that completes the workout: there's no next set to rest for (an earlier rest stops).
-      if (completesWorkout) { if (getRest()) stopRest(); } else if (when === 'today' && store.state.settings.autoStartRest !== false) startRest(restSecondsFor(ex, store.state.settings), exLabel(ex.name), typeColor(session.type), nextUp(ex, i));
+      // Rest by type between sets, or the rest between exercises after an exercise's last set; none after the final set.
+      const plan = completesWorkout ? null : restPlan(ex, i);
+      if (!plan) { if (getRest()) stopRest(); } else if (when === 'today' && store.state.settings.autoStartRest !== false) startRest(plan.seconds, exLabel(ex.name), typeColor(session.type), plan.text);
     }
     changed();
     tickClock();

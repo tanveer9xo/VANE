@@ -7,7 +7,7 @@ import {
   normalizeSkipReasons, SKIP_REASONS, defaultCardioTemplate,
 } from './model.js';
 import {
-  loadLibrary, indexLibrary, buildCatalog, recordForName, recordFromLibrary, normalizeCatalogRecord, setTakenNames, exName,
+  loadLibrary, indexLibrary, buildCatalog, recordForName, recordFromLibrary, normalizeCatalogRecord, setTakenNames, exName, matchLibrary,
 } from './library.js';
 import { isGroup } from './muscles.js';
 import { withWeekFrom } from './plan.js';
@@ -16,7 +16,8 @@ import { todayISO } from './dates.js';
 import {
   DEFAULT_PROFILE, normalizeProfile, settingsForAnswers, templatesFollowDefaultStep, profileForExisting,
 } from './profile.js';
-import { setUnits, units } from './units.js';
+import { setUnits, setLengthUnits, units } from './units.js';
+import { mechanicOf, isMechanic } from './rest.js';
 import { DEFAULT_NUTRITION, normalizeNutrition, normalizeIntake } from './nutrition.js';
 import {
   storedSchema, hasData, makeSnapshot, migrateStored, verifyMigration, MigrationError, SNAPSHOTS_KEPT, snapshotToBackup,
@@ -104,6 +105,7 @@ export async function init() {
   state.lastExportAt = p.lastExportAt;
   state.profile = p.profile;
   setUnits(state.profile.units);
+  setLengthUnits(state.settings.lengthUnit);
   state.schedule = p.schedule;
   state.templates = p.templates;
   // 5. Write it all at once (sessions + meta, one transaction), with the format it's now in.
@@ -256,8 +258,24 @@ export async function addLibraryExercise(entry) {
   return catalogRecord(entry.name) ?? putRecord(recordFromLibrary(entry));
 }
 
-/** "Create custom exercise": name, primary muscle, optional secondary, equipment. */
-export async function createCustomExercise({ name, primary, secondary = null, equipment = null }) {
+/**
+ * Compound or isolation for a name you log (rest.js): your choice, else the library entry, else its muscles.
+ */
+export function mechanicFor(name) {
+  const record = catalogRecord(name);
+  const entry = (record?.libId && state.libIndex.byId.get(record.libId)) || matchLibrary(cleanName(name), state.libIndex);
+  return mechanicOf({ record, entry, name: cleanName(name) });
+}
+
+/** Change it for any exercise (kept on its catalog record; optional field, no data-format change). */
+export async function setMechanic(name, mechanic) {
+  if (!isMechanic(mechanic)) throw new Error('Pick Compound or Isolation.');
+  const r = await ensureExercise(name);
+  return putRecord({ ...r, mechanic });
+}
+
+/** "Create custom exercise": name, primary muscle, optional secondary, equipment, compound or isolation. */
+export async function createCustomExercise({ name, primary, secondary = null, equipment = null, mechanic = null }) {
   const clean = cleanName(name);
   if (!clean) throw new Error('Give the exercise a name.');
   if (!isGroup(primary)) throw new Error('Pick the main muscle it trains.');
@@ -265,6 +283,7 @@ export async function createCustomExercise({ name, primary, secondary = null, eq
   return putRecord({
     ...(existing ?? {}), name: existing?.name ?? clean, custom: existing ? existing.custom : true,
     libId: existing?.libId ?? null, primary: [primary], secondary: secondary ? [secondary] : [], equipment, needsMuscle: false,
+    ...(isMechanic(mechanic) ? { mechanic } : {}),
   });
 }
 
@@ -305,6 +324,7 @@ export const addCustomExercise = (name) => ensureExercise(name, { custom: true }
 // ---- settings ----
 export async function saveSettings(patch) {
   state.settings = { ...state.settings, ...patch };
+  if ('lengthUnit' in patch) setLengthUnits(state.settings.lengthUnit);
   await db.setMeta('settings', state.settings);
 }
 
@@ -588,6 +608,7 @@ export async function importData(parsed, mode) {
     state.sessions.clear();
     state.body.clear();
     state.settings = { ...DEFAULT_SETTINGS, ...settings };
+    setLengthUnits(state.settings.lengthUnit);
     if (schedule) state.schedule = schedule;
     if (templates) state.templates = templates;
   }
@@ -612,6 +633,7 @@ export async function eraseAll() {
   state.intake = {};
   state.splits = [];
   setUnits('kg');
+  setLengthUnits(null);
   pending.forEach((p) => clearTimeout(p.timer));
   pending.clear();
   state.sessions.clear();

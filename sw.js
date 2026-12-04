@@ -1,6 +1,6 @@
 // Offline-first service worker: precache the whole app, serve from cache, update atomically.
 // Bump VERSION on every deploy (must match APP_VERSION in js/model.js — a test checks this).
-const VERSION = '1.18.1';
+const VERSION = '1.19.0';
 // The data format this version stores (= SCHEMA_VERSION in js/model.js; a test checks). The update banner asks a
 // waiting worker for it, to suggest a backup before an update that changes how data is stored.
 const SCHEMA = 12;
@@ -30,6 +30,7 @@ const ASSETS = [
   './js/warmup.js',
   './js/search.js',
   './js/supplement.js',
+  './js/rest.js',
   './js/migrate.js',
   './js/routes.js',
   './js/importguard.js',

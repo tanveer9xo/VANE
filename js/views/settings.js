@@ -2,7 +2,7 @@
 import { h, icon, toast, dialog, confirmDialog, brandMark } from '../ui.js';
 import { APP_NAME } from '../brand.js';
 import * as store from '../store.js';
-import { APP_VERSION, SCHEMA_VERSION, normalizeRest, isTrainingType } from '../model.js';
+import { APP_VERSION, SCHEMA_VERSION, isTrainingType } from '../model.js';
 import { weekStats, fmtInt, fmtNum } from '../stats.js';
 import { todayISO, toISODate, relativeDay, startOfWeek, formatShort } from '../dates.js';
 import {
@@ -14,7 +14,9 @@ import { checkFileSize, parseBackupText } from '../importguard.js';
 import { GROUPS } from '../muscles.js';
 import { wakeLockSupported } from '../wakelock.js';
 import { applyAppearance, savedAppearance } from '../theme.js';
-import { STEP_CHOICES, shownVolume, wUnit, fmtD, dUnit } from '../units.js';
+import { STEP_CHOICES, shownVolume, wUnit, lUnit, fmtD, dUnit } from '../units.js';
+import { REST_DEFAULTS, restSettings, parseRestInput } from '../rest.js';
+import { formatClock } from '../timer.js';
 import { cardioTotals } from '../cardio.js';
 import { GOALS } from '../profile.js';
 import { nutritionSummary } from './nutrition.js';
@@ -118,17 +120,6 @@ export function renderSettings(root, section) {
         onchange: async (e) => { await store.saveSettings({ weekStartsOn: Number(e.target.value) }); rerender(); },
       }, h('option', { value: '1' }, 'Monday'), h('option', { value: '0' }, 'Sunday'))),
     h('div', { class: 'field-row' },
-      h('label', { for: 'def-rest' }, 'Default rest', h('small', {}, 'seconds, when an exercise has none')),
-      h('input', {
-        id: 'def-rest', class: 'num-input', type: 'text', inputmode: 'numeric', autocomplete: 'off',
-        value: store.state.settings.defaultRestSeconds,
-        onchange: async (e) => {
-          const v = normalizeRest(e.target.value);
-          if (v == null) { toast('Rest must be 10 to 900 seconds.'); e.target.value = store.state.settings.defaultRestSeconds; return; }
-          await store.saveSettings({ defaultRestSeconds: v });
-        },
-      })),
-    h('div', { class: 'field-row' },
       h('label', { for: 'weight-step' }, 'Weight step', h('small', {}, 'for the − and + buttons')),
       h('select', {
         id: 'weight-step', value: String(store.state.settings.weightStep),
@@ -157,7 +148,43 @@ export function renderSettings(root, section) {
       !!store.state.settings.keepAwake,
       async (e) => { await store.saveSettings({ keepAwake: e.target.checked }); },
       !wakeLockSupported()),
-    h('p', { class: 'fine' }, `Units are ${wUnit()} (change them in Profile). Enter 0 for bodyweight sets. Timer sound, vibration and auto-start are on the Timer tab.`));
+    h('p', { class: 'fine' }, 'Enter 0 for bodyweight sets. Rest lengths are under Rest timer; sound, vibration and auto-start are on the Timer tab.'));
+
+  // ---- units (1.19): weights and body measurements separately; display only, data stays in kg and cm ----
+  const unitSeg = (id, label, sub, values, current, pick) => h('div', { class: 'field-row unit-row' },
+    h('span', { class: 'unit-row-label', id: `${id}-l` }, label, sub ? h('small', {}, sub) : null),
+    h('div', { class: 'seg', role: 'group', 'aria-labelledby': `${id}-l`, id }, values.map((v) => h('button', {
+      class: 'seg-btn', type: 'button', 'aria-pressed': String(v === current), dataset: { unit: v },
+      onclick: async () => { if (v !== current) { await pick(v); rerender(); } },
+    }, v))));
+  const unitsCard = h('section', { class: 'card', id: 'units', 'aria-labelledby': 'units-h' },
+    h('h2', { id: 'units-h' }, 'Units'),
+    unitSeg('units-weight', 'Lifting weights', 'and bodyweight', ['kg', 'lb'], wUnit(), (u) => store.saveProfile({ units: u }, { applySplit: false })),
+    unitSeg('units-length', 'Body measurements', 'and cardio distance', ['cm', 'in'], lUnit(), (u) => store.saveSettings({ lengthUnit: u })),
+    h('p', { class: 'fine' }, `Only changes what’s shown: everything is stored in kg and cm, so switching never changes your data. In lb, the −/+ buttons step by exactly 2.5, 5 or 10 lb. Distance follows the measurements (${dUnit()}).`));
+
+  // ---- rest timer (1.19): by exercise type, heavy sets, between exercises (rest.js) ----
+  const rs = restSettings(store.state.settings);
+  const restRow = (key, label, sub, lo, hi) => h('div', { class: 'field-row' },
+    h('label', { for: `rest-${key}` }, label, h('small', {}, sub)),
+    h('input', {
+      id: `rest-${key}`, class: 'num-input rest-input', type: 'text', inputmode: 'numeric', autocomplete: 'off', placeholder: formatClock(REST_DEFAULTS[key] * 1000),
+      value: formatClock(rs[key] * 1000), dataset: { rest: key },
+      onchange: async (e) => {
+        const raw = e.target.value.trim();
+        const v = raw === '' ? REST_DEFAULTS[key] : parseRestInput(raw);
+        if (v == null || v < lo || v > hi) { toast(`Enter ${formatClock(lo * 1000)} to ${formatClock(hi * 1000)} (m:ss or seconds).`); e.target.value = formatClock(restSettings(store.state.settings)[key] * 1000); return; }
+        await store.saveSettings({ [key]: v });
+        e.target.value = formatClock(v * 1000);
+      },
+    }));
+  const restCard = h('section', { class: 'card', id: 'rest', 'aria-labelledby': 'rest-h' },
+    h('h2', { id: 'rest-h' }, 'Rest timer'),
+    restRow('restCompound', 'Between sets: compound', 'squat, press, row, pull-up…', 10, 900),
+    restRow('restIsolation', 'Between sets: isolation', 'curl, raise, extension…', 10, 900),
+    restRow('restHeavyBonus', 'Extra for heavy sets', '5 reps or fewer', 0, 300),
+    restRow('restBetweenExercises', 'Between exercises', 'after an exercise’s last set', 10, 900),
+    h('p', { class: 'fine' }, 'An exercise’s own rest (tap its rest time on the Day screen) wins over these. Its type is in the same menu. No rest after the final set of a workout.'));
 
   // ---- workout ----
   const workout = h('section', { class: 'card', id: 'workout', 'aria-labelledby': 'workout-h' },
@@ -253,7 +280,7 @@ export function renderSettings(root, section) {
 
   view.append(
     h('header', { class: 'topbar' }, h('h1', { tabindex: '-1' }, 'Settings')),
-    h('div', { class: 'stack' }, profileCard, nutritionRow, appearance, stats, backup, prefs, workout, targetsCard, appCard, app, danger));
+    h('div', { class: 'stack' }, profileCard, unitsCard, nutritionRow, appearance, stats, backup, prefs, restCard, workout, targetsCard, appCard, app, danger));
   if (section === 'backup') requestAnimationFrame(() => backup.scrollIntoView({ block: 'start' }));
   if (section === 'targets') requestAnimationFrame(() => targetsCard.scrollIntoView({ block: 'start' }));
 

@@ -11,7 +11,7 @@ import { LIMITS, safeKey } from './importguard.js';
 import { normalizeCardio, migrateTreadmillMinutes, isCardioItem, normalizeCardioItem, cardioItem, addLegacyTreadmill } from './cardio.js';
 import { normalizeWarmup } from './warmup.js';
 
-export const APP_VERSION = '1.18.1'; // keep in sync with VERSION in sw.js (a test checks this)
+export const APP_VERSION = '1.19.0'; // keep in sync with VERSION in sw.js (a test checks this)
 export const SCHEMA_VERSION = 12;
 
 // Session types are data since v7 (js/types.js): ids are stable, names and colours are editable.
@@ -38,7 +38,12 @@ export const WEIGHT_STEPS = [1, 2.5, 5];
 export const WEIGHT_STEPS_ALL = [...WEIGHT_STEPS, ...[2.5, 5, 10].map((n) => Math.round(n * 0.45359237 * 10000) / 10000)];
 export const DEFAULT_SETTINGS = {
   weekStartsOn: 1,
-  defaultRestSeconds: 90, // used when an exercise has no restSeconds of its own
+  defaultRestSeconds: 90, // before 1.19: the one default rest (kept for old backups; 1.19 rests by type, see rest.js)
+  restCompound: 150, // 1.19: rest between sets of a compound exercise (rest.js)
+  restIsolation: 75, // … of an isolation exercise
+  restHeavyBonus: 30, // added when a set is heavy (5 reps or fewer)
+  restBetweenExercises: 90, // after an exercise's last set, before the next exercise
+  lengthUnit: null, // 1.19: 'cm' | 'in' for body measurements; null = follow the weight unit (units.js)
   weightStep: 2.5, // −/+ buttons and overload hints, unless the exercise sets its own
   timerSound: true,
   timerVibrate: true,
@@ -677,6 +682,11 @@ export function pickSettings(raw) {
   for (const k of ['timerSound', 'timerVibrate', 'autoStartRest', 'keepAwake', 'requireWarmup']) {
     if (typeof raw?.[k] === 'boolean') out[k] = raw[k];
   }
+  for (const [k, lo, hi] of [['restCompound', 10, 900], ['restIsolation', 10, 900], ['restHeavyBonus', 0, 300], ['restBetweenExercises', 10, 900]]) {
+    const v = intIn(raw?.[k], lo, hi);
+    if (v != null) out[k] = v;
+  }
+  if (raw?.lengthUnit === 'cm' || raw?.lengthUnit === 'in' || raw?.lengthUnit === null) out.lengthUnit = raw.lengthUnit;
   const preset = intIn(raw?.timerPreset, 5, 900);
   if (preset != null) out.timerPreset = preset;
   if (['system', 'light', 'dark'].includes(raw?.appearance)) out.appearance = raw.appearance;

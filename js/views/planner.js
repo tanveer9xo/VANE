@@ -302,7 +302,7 @@ export function renderPlanner(root) {
         h('span', { class: 'muted' }, 'Rest'),
         h('input', {
           class: 'num-input tpl-num wide', type: 'text', inputmode: 'numeric', autocomplete: 'off',
-          'aria-label': `${it.name}: rest seconds (blank = default)`, placeholder: String(store.state.settings.defaultRestSeconds),
+          'aria-label': `${it.name}: rest seconds (blank = by exercise type)`, placeholder: 'auto',
           value: it.restSeconds ?? '', dataset: { fkey: `rest-${id}` },
           onchange: (e) => {
             const v = e.target.value.trim() === '' ? null : normalizeRest(e.target.value);

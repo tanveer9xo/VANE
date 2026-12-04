@@ -47,11 +47,12 @@ export function normalizeProfile(raw) {
 // ---------------------------------------------------------------------------
 
 /**
- * Experience → the default −/+ step (and overload-hint jump) and the default rest between sets.
- *   New        2.5 kg / 5 lb, 90 s   steady jumps while everything still moves quickly
- *   1–3 years  2.5 kg / 5 lb, 120 s  same jumps, a little more rest for heavier work
- *   3+ years   1 kg / 2.5 lb, 150 s  small jumps: progress comes in small steps
- * Per-exercise steps and rests in the Planner still win.
+ * Experience → the default −/+ step (and overload-hint jump).
+ *   New        2.5 kg / 5 lb   steady jumps while everything still moves quickly
+ *   1–3 years  2.5 kg / 5 lb   same jumps
+ *   3+ years   1 kg / 2.5 lb   small jumps: progress comes in small steps
+ * Since 1.19 it no longer sets a rest: rest goes by exercise type (rest.js, Settings → Rest timer).
+ * Per-exercise steps in the Planner still win.
  */
 export const EXPERIENCE_SETTINGS = {
   new: { step: 1, rest: 90 }, // index into STEP_CHOICES[unit]: 0 = small, 1 = middle, 2 = big
@@ -61,7 +62,7 @@ export const EXPERIENCE_SETTINGS = {
 export function experienceSettings(experience, units = 'kg') {
   const e = EXPERIENCE_SETTINGS[experience];
   if (!e) return {};
-  return { weightStep: STEP_CHOICES[units === 'lb' ? 'lb' : 'kg'][e.step].kg, defaultRestSeconds: e.rest };
+  return { weightStep: STEP_CHOICES[units === 'lb' ? 'lb' : 'kg'][e.step].kg };
 }
 
 /**

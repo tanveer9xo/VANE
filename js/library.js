@@ -147,7 +147,7 @@ const exKey = (name) => String(name ?? '').replace(/\s+/g, ' ').trim().toLowerCa
 /**
  * A catalog record:
  *   { key, name, libId | null, primary: [group], secondary: [group], equipment | null,
- *     custom, favourite, needsMuscle }
+ *     custom, favourite, needsMuscle, mechanic? ('compound' | 'isolation', set when you choose it; rest.js) }
  * needsMuscle = no library match and no muscle known yet → ask once ("Which muscle does this train?").
  */
 export function normalizeCatalogRecord(raw) {
@@ -163,6 +163,7 @@ export function normalizeCatalogRecord(raw) {
     equipment: typeof raw.equipment === 'string' && raw.equipment ? raw.equipment.slice(0, 40) : null,
     custom: raw.custom === true,
     favourite: raw.favourite === true,
+    ...(raw.mechanic === 'compound' || raw.mechanic === 'isolation' ? { mechanic: raw.mechanic } : {}), // 1.19, optional: your choice
     needsMuscle: raw.needsMuscle === true && !primary.length,
   };
 }

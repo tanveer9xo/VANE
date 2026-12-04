@@ -88,9 +88,9 @@ export function renderOnboarding(root, stepArg) {
     content = [h('h1', { tabindex: '-1' }, 'How long have you been lifting?'),
       fieldset('Experience', 'experience sr-legend', Object.entries(EXPERIENCE).map(([id, label]) => {
         const s = experienceSettings(id, units());
-        return tile({ name: 'experience', value: id, label, sub: `${EXP_SUB[id]}. ${stepLabel(s.weightStep, units())} steps, ${clock(s.defaultRestSeconds)} rest.`, checked: draft.experience === id, onpick: (v) => { draft.experience = v; } });
+        return tile({ name: 'experience', value: id, label, sub: `${EXP_SUB[id]}. ${stepLabel(s.weightStep, units())} steps.`, checked: draft.experience === id, onpick: (v) => { draft.experience = v; } });
       })),
-      h('p', { class: 'ob-note' }, 'Sets the default −/+ step, the jump in overload hints and the rest time. Change any of them later.')];
+      h('p', { class: 'ob-note' }, 'Sets the default −/+ step and the jump in overload hints. Rest goes by exercise type (Settings → Rest timer).')];
     save = () => ({ experience: draft.experience });
   } else if (step === 4) {
     let sessionsQ;

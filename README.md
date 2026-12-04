@@ -78,7 +78,9 @@ No accounts, no backend: everything is stored on the device (IndexedDB).
   - **Backup:** JSON export, share and import, and **CSV export and import**.
     - The CSV has one row per set (with muscle columns) and one per logged rest day, skip reason and catalog exercise, so custom exercises and muscle tags round-trip.
     - CSVs from 1.4–1.6 import too.
-  - **Preferences:** treadmill minutes, week start, default rest, weight step, minimum sessions per week (blank = your planned sessions) and keep screen awake.
+  - **Units** (1.19, near the top): lifting weights in kg or lb, body measurements (and cardio distance) in cm or in, separately.
+  - **Preferences:** treadmill minutes, week start, weight step, minimum sessions per week (blank = your planned sessions) and keep screen awake.
+  - **Rest timer** (1.19): rest between sets for compound (2:30) and isolation (1:15) exercises, +0:30 for heavy sets (5 reps or fewer), and the rest between exercises (1:30).
   - **Weekly sets per muscle:** the body map target, 10 by default, with an optional number per muscle group.
   - **About:** version, check for updates, install help, storage status and credits (exercise library, icons, font).
 
@@ -102,7 +104,7 @@ npm test              # unit tests (node:test, no dependencies); date tests also
 npm run test:browser  # end-to-end at 360 px in headless Chrome, once in light and once in dark (CHROME=/path/to/chrome)
 ```
 
-- **Unit tests** cover dates, the model and its migrations (including v3 → v4 and every older backup format), stats and PRs, plan logic, copying a workout, the consistency definitions (a session moved within the week, a session moved into the next week, Break days, extras, rest days, a schedule change mid-history, the first-week baseline, a week with nothing planned, the running week, thin data, streaks and month figures), the timer and stopwatch, hints, records rows, weekly review, sets per muscle, CSV, body trends, and the warm-up (its checklist, its state, the lock, and that it changes no count or record). `tests/round6.test.js` (1.18) covers warm-up times and total time, reordering and saving the order to a template, search synonyms, typos and the supplement, Volume PRs (including set 1 unchanged at 20 × 10 with sets 2 and 3 going from 6 to 7 reps: a Volume PR and no set-level PR) and next-set targets. `tests/warmupflow.test.js` (1.18.1) covers the warm-up's states: not started, running, ended by the tick, a tick after the fact, editing times, the workout clock carrying on after it ends, and past and planned days.
+- **Unit tests** cover dates, the model and its migrations (including v3 → v4 and every older backup format), stats and PRs, plan logic, copying a workout, the consistency definitions (a session moved within the week, a session moved into the next week, Break days, extras, rest days, a schedule change mid-history, the first-week baseline, a week with nothing planned, the running week, thin data, streaks and month figures), the timer and stopwatch, hints, records rows, weekly review, sets per muscle, CSV, body trends, and the warm-up (its checklist, its state, the lock, and that it changes no count or record). `tests/round6.test.js` (1.18) covers warm-up times and total time, reordering and saving the order to a template, search synonyms, typos and the supplement, Volume PRs (including set 1 unchanged at 20 × 10 with sets 2 and 3 going from 6 to 7 reps: a Volume PR and no set-level PR) and next-set targets. `tests/warmupflow.test.js` (1.18.1) covers the warm-up's states: not started, running, ended by the tick, a tick after the fact, editing times, the workout clock carrying on after it ends, and past and planned days. `tests/rest.test.js` and `tests/units19.test.js` (1.19) cover compound/isolation, the rest after each set, lb stepping, separate measurement units and the new optional settings.
 - **The browser test** pins the clock to Fri 20 Nov 2026 and imports a v3 backup. It then checks:
   - the nav restructure;
   - plate states;
@@ -111,6 +113,7 @@ npm run test:browser  # end-to-end at 360 px in headless Chrome, once in light a
   - the shared timer across the bar and the Timer tab, and the stopwatch;
   - the finish sheet and copy to another date;
   - the warm-up: first card on today, the lock and its hint, Start and the timer, a refresh mid-workout, tick and untick (logged sets kept, no figure changes), the backup, past and planned days, and the layout at 320, 360 and 412 px;
+  - 1.19: rest by type (2:30 compound, 1:15 isolation, +30 s heavy), the rest between exercises, no rest after the final set, the rest pill winning, changing an exercise's type, Settings → Rest timer, the custom-exercise type picker, separate units and natural pound steps (with stored data unchanged), and the Day screen, both rest bars and Settings at 320, 360 and 412 px (`75-…` to `79-…`);
   - 1.18.1: each warm-up state at 320, 360 and 412 px (not started, running with a live time and the header clock, ended by the tick with the clock still running, the after-the-fact editor, an earlier start moving the total, a past day and a planned day), with a screenshot of each (`69-…` to `74-…`);
   - 1.18: warm-up times (set by Start and tick, typed after the fact, the total time), a cardio-only day, moving cards by menu, keyboard and drag (kept after a refresh and in a backup), saving the order to the template, targets and "Target hit", the rest bar's "Next", the Volume PR badge, line, Records and chart, and search with the inline create, at 320, 360 and 412 px;
   - progress, records and body;
@@ -204,7 +207,7 @@ Run through this on a real phone after deploying, since browsers differ here.
 **First run and profile (1.8)**
 - [ ] Fresh install (or Erase all data): the five screens show with progress dots, Back and Skip on each; the VANE wordmark is on the welcome screen.
 - [ ] Skip every screen: you land on the Calendar with nothing changed (kg, 90 s rest, 2.5 kg step, default plan).
-- [ ] Answer everything (lb, Get stronger, 3+ years, Upper/Lower × 4, 180 lb): "Your week" shows Upper/Lower; Start → Calendar with "Hi, …", 180 lb on the weigh-in, a 2.5 lb step, 2:30 rest and a good week of 4.
+- [ ] Answer everything (lb, Get stronger, 3+ years, Upper/Lower × 4, 180 lb): "Your week" shows Upper/Lower; Start → Calendar with "Hi, …", 180 lb on the weigh-in, a 2.5 lb step and a good week of 4.
 - [ ] Custom split → Start opens the Planner.
 - [ ] Settings → Profile: switch kg ↔ lb and check the day screen, Body, Calendar and Settings follow, with no history rewritten.
 - [ ] An existing install upgrading to 1.8 shows no flow, only the "Set up your profile" card; dismissing it keeps it gone.
@@ -277,6 +280,7 @@ js/library.js         Loads data/exercises.json; name matching, aliases, the exe
 js/volume.js          Body-map maths: weighted sets per group, windows, targets, status, planned vs done
 data/exercises.json   free-exercise-db, trimmed (id, name, muscles, equipment, level, category), precached
 js/progression.js     Overload hint rules (+ the reason shown with each) and next-set targets
+js/rest.js            Compound or isolation, rest between sets (by type, heavy sets) and between exercises
 js/warmup.js          Warm-up checklist from today's lifts, its state and times on the session, total time, the "require warm-up" lock
 js/search.js          Exercise search: synonyms, short forms, typos, words in any order
 js/supplement.js      Common gym exercises the library lacks, in the library's format
@@ -366,6 +370,16 @@ Backup file: `{ app, schemaVersion: 9, appVersion, exportedAt, units: 'kg' (stor
 - **Not a set:** it never goes into the exercise list, so set counts ("21 of 21"), volume, Records, est. 1RM, the Body map, Consistency and stats don't change. It isn't a separate session either, and it isn't in the CSV.
 - **Require warm-up before logging** (Settings → Workout, off by default): today's set controls stay visible but off, with "Finish warm-up first", until the warm-up is ticked. Past days and planned days are never locked. Neither is a workout that already has ticked sets and never had a warm-up (an imported one, or one logged before you switched the setting on).
 - **Stored** on that day's session record as `warmup` (see Data model), so it survives a refresh, an app update and a JSON backup and import. The next day has its own workout, so it starts fresh. The data format stays v12: the field is optional.
+
+### Rest by exercise type, rest between exercises, units (1.19)
+- **How rest was chosen before:** one global default (90 s), set by the experience answer (New 1:30, 1–3 years 2:00, 3+ years 2:30); each exercise's own rest (the rest pill, also in the Planner) won over it. The Timer tab's presets only ever drove the manual timer.
+- **Compound or isolation:** the bundled library has no such field (its entries carry only id, name, muscles, equipment, level and category), so each exercise is worked out in `js/rest.js`: your choice first, then the supplement list's own field, then the movement in the name (curl, raise, extension … = isolation; press, row, squat, pull-up … = compound), then powerlifting/olympic/strongman = compound, then the muscles (3 or more primary and secondary = compound). Change it for any exercise in its ⋯ menu on the Day screen; a custom exercise gets the choice when you create it.
+- **Rest between sets:** Compound 2:30, Isolation 1:15, plus 0:30 when the set just done or the next one is heavy (5 reps or fewer). The exercise's own rest wins outright.
+- **Rest between exercises:** after an exercise's last set, before the next one: 1:30. No rest after the final set of the workout.
+- **Rest bar:** "Rest, set 3 of 4 · Next 20 × 8" between sets; "Next exercise: Lat Pulldown · 40 × 8" between exercises. The line wraps to two on a narrow phone and the page padding follows the bar's height.
+- **Settings → Rest timer** edits all four (m:ss or seconds). Experience no longer sets a rest.
+- **Units:** its own card near the top of Settings: lifting weights kg or lb, body measurements (and cardio distance) cm or in. In lb the −/+ steppers step by exactly 2.5, 5 or 10 lb, counted in pounds (135 → 140 → 145 lb); a kg step left from before a switch (2.5 kg = 5.51 lb) steps as the nearest natural pound step instead. Display only: everything stays stored in kg and cm.
+- **Data:** the new settings (`restCompound`, `restIsolation`, `restHeavyBonus`, `restBetweenExercises`, `lengthUnit`) and an exercise's `mechanic` are optional fields; no data-format change.
 
 ### Warm-up: one Start button, the tick ends it (1.18.1)
 - **Where:** every day that has a workout: past, today and planned. A rest day only when it has exercises or cardio.
@@ -477,7 +491,7 @@ Library names can be long ("Barbell Bench Press - Medium Grip"), so the app show
 | Name | "Hi, Sam" on the Calendar | now |
 | Units (kg / lb) | every weight and length shown or typed; the −/+ step converts (2.5 kg ↔ 5 lb, 1 kg ↔ 2.5 lb, 5 kg ↔ 10 lb) | now (data stays kg/cm) |
 | Goal | a goal sentence after each overload hint; which figure leads the weekly review, plus a one-line headline | now |
-| Experience | default step and rest: New 2.5 kg / 5 lb and 1:30, 1–3 years 2.5 kg / 5 lb and 2:00, 3+ years 1 kg / 2.5 lb and 2:30 | now (per-exercise values still win) |
+| Experience | default step: New 2.5 kg / 5 lb, 1–3 years 2.5 kg / 5 lb, 3+ years 1 kg / 2.5 lb (1.19: no longer the rest; that goes by exercise type) | now (per-exercise values still win) |
 | Split + sessions | fills the weekly plan from today from the existing templates (PPL, Upper/Lower or Full body, spread across the week); Custom leaves the plan alone and opens the Planner | today on; past days keep their plan |
 | Sessions per week | the good-week minimum on Consistency (also editable there and in Settings) | now |
 | Bodyweight / waist | the first Body log entry, dated today | once |

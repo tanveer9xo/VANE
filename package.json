@@ -1,6 +1,6 @@
 {
   "name": "workout-tracker",
-  "version": "1.18.1",
+  "version": "1.19.0",
   "private": true,
   "type": "module",
   "description": "Personal offline workout tracker PWA. No build step; this file only exists for the test/serve scripts.",

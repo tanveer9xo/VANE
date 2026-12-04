@@ -32,15 +32,17 @@ const chrome = spawn(CHROME, [
 
 let failures = 0;
 let lastCheck = '(none yet)';
-const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`); if (!cond) failures++; lastCheck = msg; };
+const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}  [${Math.round((Date.now() - T0) / 1000)} s]`); if (!cond) failures++; lastCheck = msg; };
 const finish = (code) => {
   try { chrome.kill(); } catch { /* */ }
   try { server.kill(); } catch { /* */ }
   setTimeout(() => { try { rmSync(WORK, { recursive: true, force: true }); } catch { /* */ } process.exit(code); }, 300);
 };
 process.on('unhandledRejection', (e) => { console.error('ERROR', e); finish(2); });
-// Watchdog: a run takes about 8–9 minutes. If one hangs (a promise that never settles), fail loudly.
-setTimeout(() => { console.error(`ERROR timed out after 15 minutes; last check: ${lastCheck}`); finish(3); }, 15 * 60 * 1000).unref();
+// Watchdog: if a run hangs (a promise that never settles), fail loudly. Each check is timestamped (relative to the
+// start) in the log line, so a slow stretch shows.
+const T0 = Date.now();
+setTimeout(() => { console.error(`ERROR timed out after 25 minutes; last check: ${lastCheck}`); finish(3); }, 25 * 60 * 1000).unref();
 process.on('uncaughtException', (e) => { console.error('ERROR', e); finish(2); });
 
 async function getJSON(path) {
@@ -241,7 +243,7 @@ await sleep(600);
 const migrated = await sessionOf('2026-11-13');
 check(migrated?.v === SCHEMA && migrated.exercises[0].note === '' && migrated.finishedAt === null, `v3 backup imported and migrated to v${SCHEMA}`);
 check(!(await exists('#timer-sound')) && !(await ev(`[...document.querySelectorAll('button')].some(b => /Test the timer/.test(b.textContent))`)), 'Settings has no timer sound toggle or timer test');
-check((await ev(`[...document.querySelectorAll('.settings-view h2')].map(h => h.textContent).join('|')`)).replace('|App|', '|') === 'Profile|Nutrition|Appearance|Stats|Backup|Preferences|Workout|Weekly sets per muscle|About|Erase', 'Settings sections incl. Profile, Workout, weekly muscle targets and About');
+check((await ev(`[...document.querySelectorAll('.settings-view h2')].map(h => h.textContent).join('|')`)).replace('|App|', '|') === 'Profile|Units|Nutrition|Appearance|Stats|Backup|Preferences|Rest timer|Workout|Weekly sets per muscle|About|Erase', 'Settings sections incl. Profile, Units (near the top), Rest timer, Workout, weekly muscle targets and About');
 check(await ev(`[...document.querySelectorAll('#backup button')].some(b => b.textContent.includes('CSV'))`), 'CSV export next to the JSON backup');
 
 // ---------------- calendar: plates ----------------
@@ -1241,8 +1243,8 @@ check(await ev(`/^Get stronger:/.test(document.querySelector('.review-headline')
 await go('#/settings/profile');
 await pick('experience', 'veteran');
 await sleep(300);
-check((await store('m.state.settings.defaultRestSeconds')) === 150 && (await store('m.state.settings.weightStep')) === 1, 'experience 3+ years: 1 kg steps, 2:30 rest');
-check(/rest 2:30/.test(await text('.save-line')), `Profile says what changed (“${await text('.save-line')}”)`);
+check((await store('m.state.settings.defaultRestSeconds')) === 90 && (await store('m.state.settings.weightStep')) === 1, 'experience 3+ years: 1 kg steps (1.19: no longer sets a rest)');
+check(/1 kg steps/.test(await text('.save-line')) && !/rest/.test(await text('.save-line')), `Profile says what changed (“${await text('.save-line')}”)`);
 await pick('sessions', '5');
 await sleep(300);
 check((await store('m.state.settings.weeklyMin')) === 5, 'sessions per week → good-week minimum');
@@ -1655,7 +1657,7 @@ check(await ev(`document.querySelectorAll('fieldset.ob-q legend').length === 2 &
 await shot('32-onboarding-2');
 await click('.ob-next');
 await sleep(450);
-check(/2\.5 lb steps, 2:30 rest/.test(await ev(`document.querySelector('input[name=experience][value=veteran]').closest('.tile').textContent`)), 'experience options say what they set, in lb');
+check(/2\.5 lb steps\./.test(await ev(`document.querySelector('input[name=experience][value=veteran]').closest('.tile').textContent`)) && !/rest\./.test(await ev(`document.querySelector('input[name=experience][value=veteran]').closest('.tile').textContent`)), 'experience options say what they set, in lb (the step; rest goes by exercise type)');
 await pick('experience', 'veteran');
 await shot('33-onboarding-3');
 await click('.ob-back');
@@ -1693,7 +1695,7 @@ check((await ev('location.hash')) === '#/' && (await exists('.cal-view')), 'Star
   const body = await store('m.bodyEntries()');
   const week = (await store('m.state.schedule')).at(-1);
   check(p.onboarding === 'done' && p.name === 'Sam' && p.units === 'lb' && p.goal === 'strength' && p.experience === 'veteran' && p.split === 'ul' && p.sessionsPerWeek === 4 && p.heightCm === null, `profile saved (${J(p)})`);
-  check(Math.abs(st.weightStep - 1.134) < 1e-3 && st.defaultRestSeconds === 150 && st.weeklyMin === 4, `answers → settings: 2.5 lb step, 2:30 rest, good week = 4 (${st.weightStep}, ${st.defaultRestSeconds}, ${st.weeklyMin})`);
+  check(Math.abs(st.weightStep - 1.134) < 1e-3 && st.weeklyMin === 4, `answers → settings: 2.5 lb step, good week = 4 (${st.weightStep}, ${st.weeklyMin})`);
   check(J(week.days) === J({ sun: 'Break', mon: 'Upper', tue: 'Lower', wed: 'Break', thu: 'Upper', fri: 'Lower', sat: 'Break' }) && week.from === TODAY, 'split fills the weekly plan from today');
   check(body.length === 1 && body[0].date === TODAY && Math.abs(body[0].weight - 81.6466) < 1e-3 && body[0].waist === 81.3, `bodyweight → first Body log entry, stored in kg/cm (${J(body)})`);
 }
@@ -2003,11 +2005,11 @@ check(J(await targetsOf('cu')) === J(['Target 20 × 10', 'Target 20 × 7', 'Targ
 const repsBefore = await ev(`[...document.querySelectorAll('[data-exid="cu"] [data-fkey$=":r"]')].map(i => i.value)`);
 await tickSet('cu', 0);
 check((await targetsOf('cu'))[0] === 'Target hit 20 × 10' && (await ev(`document.querySelector('[data-exid="cu"] .set-target').classList.contains('hit')`)), `met: “Target hit” (${(await targetsOf('cu'))[0]})`);
-check((await restNext()) === 'Next: set 2, 20 × 7', `the rest bar shows the next set’s target (${await restNext()})`);
+check((await restNext()) === 'Rest, set 2 of 3 · Next 20 × 7', `the rest bar says which rest, with the next set’s target (${await restNext()})`);
 check(J(await ev(`[...document.querySelectorAll('[data-exid="cu"] [data-fkey$=":r"]')].map(i => i.value)`)) === J(repsBefore), 'targets never change what’s in the inputs');
 await tickSet('cu', 1); // 20 × 6: short of 20 × 7
 check(J(await targetsOf('cu')) === J(['Target hit 20 × 10', 'Target was 20 × 7', 'Target 20 × 6']), `short: the next set keeps the weight and aims for at least those reps (${J(await targetsOf('cu'))})`);
-check((await restNext()) === 'Next: set 3, 20 × 6', `rest bar follows (${await restNext()})`);
+check((await restNext()) === 'Rest, set 3 of 3 · Next 20 × 6', `rest bar follows (${await restNext()})`);
 await ev(`document.querySelector('.rest-bar').scrollIntoView(); true`);
 await shot('64-day-targets');
 await setReps('cu', 2, 7);
@@ -2017,7 +2019,7 @@ check((await text('[data-exid="cu"] .vol-line')).trim() === 'Volume PR Volume +2
   `Volume PR badge and delta line on the card (“${await text('[data-exid="cu"] .vol-line')}”)`);
 check((await ev(`document.querySelector('.hero-pr').hidden`)) === true && (await ev(`import('./js/stats.js').then(st => import('./js/store.js').then(m => st.prsForSession(m.allSessions(), m.getSession(${J(TODAY)}), ${J(TODAY)}).size))`)) === 0,
   'no set-level PR: the existing PR count stays at none');
-check((await restNext()) === 'Next: Hack Squat', `after an exercise: the next one (never logged, so no target) (${await restNext()})`);
+check((await restNext()) === 'Next exercise: Hack Squat', `after an exercise: the rest between exercises (never logged, so no target) (${await restNext()})`);
 await ev(`document.querySelector('[data-exid="cu"]').scrollIntoView({ block: 'center' }); true`);
 await sleep(200);
 await shot('65-day-volume-pr');
@@ -2171,7 +2173,7 @@ for (const width of [320, 360, 412]) {
   const over = await overflowing();
   const small = await ev(`[...document.querySelectorAll('.drag-handle, .wt-time, .warmup button, [data-exid] .ex-head button, .rest-bar button')].filter(b => b.offsetParent && b.getBoundingClientRect().height < 44).map(b => b.className)`);
   const narrow = await ev(`[...document.querySelectorAll('.drag-handle')].filter(b => b.offsetParent && b.getBoundingClientRect().width < 24).length`);
-  const cut = await ev(`(()=>{const n=document.querySelector('.rest-bar .rt-next'); return !n || n.scrollWidth > n.clientWidth})()`);
+  const cut = await ev(`(()=>{const n=document.querySelector('.rest-bar .rt-next'); return !n || n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1})()`);
   check((await ev(`document.documentElement.scrollWidth <= innerWidth`)) && over.length === 0 && small.length === 0 && narrow === 0 && !cut,
     `${width} px 1.18 day: nothing spills, controls ≥ 44 px tall, grips ≥ 24 px wide, “${await restNext()}” fits${over.length ? ` (${J(over)})` : ''}${small.length ? ` (small: ${J(small.slice(0, 3))})` : ''}`);
   check(await ev(`(()=>{const b=document.querySelector('.rest-bar').getBoundingClientRect(), n=document.querySelector('.tabbar').getBoundingClientRect(); return b.bottom <= n.top})()`), `${width} px: the taller rest bar stays above the nav`);
@@ -2310,6 +2312,158 @@ await click('.warmup-tick');
 await sleep(700);
 check((await text('.hero-count')) === plainCount && (await sessionOf(TODAY)).exercises.length === 1, `the warm-up is still not a set (${await text('.hero-count')})`);
 await ev(`import('./js/store.js').then(async (m) => { for (const d of [${J(PAST)}, ${J(TODAY)}]) if (m.getSession(d)) await m.deleteSession(d); return true; })`);
+
+// ---------------- 1.19: rest by exercise type, rest between exercises, units ----------------
+// Today: Squat 3 × 5 (compound, heavy), Lat Pulldown 2 × 10 (compound), Lateral Raise 2 × 12 (isolation).
+const r19Day = () => ev(`Promise.all([import('./js/store.js'), import('./js/model.js'), import('./js/timer.js')]).then(async ([m, model, t]) => {
+  t.stopRest();
+  await m.saveSettings({ autoStartRest: true, requireWarmup: false });
+  if (m.getSession(${J(TODAY)})) await m.deleteSession(${J(TODAY)});
+  const s = model.newSession(${J(TODAY)}, m.state.settings, 'Upper');
+  const ex = (id, name, w, reps, n) => ({ ...model.newExercise(name, Array.from({ length: n }, () => ({ weight: w, reps }))), id });
+  s.exercises = [ex('sq', 'Squat', 100, 5, 3), ex('lp', 'Lat Pulldown', 50, 10, 2), ex('lr', 'Lateral Raise', 8, 12, 2)];
+  await m.addSession(s); return true; })`);
+const restBar = () => ev(`(()=>{const b=document.querySelector('.rest-bar'); if(!b) return null; const t=b.querySelector('.rt-time').textContent.split(':').map(Number); return { secs: t[0]*60+t[1], text: b.querySelector('.rt-next')?.textContent ?? null }; })()`);
+const chip = (id) => ev(`document.querySelector('[data-fkey="${id}:rest"] .num')?.textContent ?? null`);
+const near = (secs, want) => secs != null && secs <= want && secs >= want - 2;
+await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+await r19Day();
+await openToday();
+check(J([await chip('sq'), await chip('lp'), await chip('lr')]) === J(['2:30', '2:30', '1:15']) && /Compound default/.test(await ev(`document.querySelector('[data-fkey="sq:rest"]').getAttribute('aria-label')`)) && /Isolation default/.test(await ev(`document.querySelector('[data-fkey="lr:rest"]').getAttribute('aria-label')`)),
+  'rest by type: Squat and Lat Pulldown (compound) 2:30, Lateral Raise (isolation) 1:15');
+await tickSet('sq', 0);
+{
+  const b = await restBar();
+  check(near(b?.secs, 180) && /^Rest, set 2 of 3( · Next .+)?$/.test(b.text), `heavy set (5 reps): 2:30 + 30 s, and the bar says which rest (“${b?.text}”, ${b?.secs} s)`);
+}
+await shot('76-rest-set');
+await tickSet('sq', 1);
+await tickSet('sq', 2);
+await sleep(400);
+{
+  const b = await restBar();
+  check(near(b?.secs, 90) && /^Next exercise: Lat Pulldown( · .+)?$/.test(b.text), `after the last set: the rest between exercises, 1:30 (“${b?.text}”, ${b?.secs} s)`);
+}
+await shot('77-rest-exercise');
+await tickSet('lp', 0);
+check(near((await restBar())?.secs, 150), 'Lat Pulldown at 10 reps: 2:30, no heavy extra');
+// The exercise's own rest wins; changing its type changes its default.
+await click('[data-fkey="lr:rest"]');
+await sleep(300);
+check((await text('dialog.sheet [data-rest="default"]')) === 'Default 1:15' && (await ev(`document.querySelector('dialog.sheet [data-mechanic="isolation"]').getAttribute('aria-pressed')`)) === 'true', 'the exercise menu: its type (Isolation) and “Default 1:15”');
+await click('dialog.sheet [data-rest="60"]');
+await sleep(500);
+check((await chip('lr')) === '1:00' && (await sessionOf(TODAY)).exercises.find((e) => e.id === 'lr').restSeconds === 60, 'its own rest (the pill) is saved and shown');
+await tickSet('lr', 0);
+check(near((await restBar())?.secs, 60), 'the pill wins over the type default');
+await click('[data-fkey="lr:rest"]');
+await sleep(300);
+await click('dialog.sheet [data-mechanic="compound"]');
+await sleep(500);
+await click('[data-fkey="lr:rest"]');
+await sleep(300);
+await click('dialog.sheet [data-rest="default"]');
+await sleep(500);
+check((await store(`m.catalogRecord('Lateral Raise').mechanic`)) === 'compound' && (await chip('lr')) === '2:30', 'change any exercise’s type: Lateral Raise as compound now defaults to 2:30');
+await ev(`import('./js/store.js').then(m => m.setMechanic('Lateral Raise', 'isolation'))`);
+// Finish everything: no rest bar after the final set of the workout.
+for (const [id, i] of [['lp', 1], ['lr', 1]]) await tickSet(id, i);
+await sleep(500);
+check((await restBar()) === null && (await sessionOf(TODAY)).finishedAt > 0, 'no rest bar after the final set of the workout');
+// Settings → Rest timer: each default is editable and used.
+await go('#/settings');
+check(J(await ev(`[...document.querySelectorAll('#rest .rest-input')].map(i => i.value)`)) === J(['2:30', '1:15', '0:30', '1:30']), 'Settings → Rest timer: 2:30, 1:15, +0:30 heavy, 1:30 between exercises');
+await setValue('#rest-restCompound', '3:00');
+await sleep(300);
+await setValue('#rest-restBetweenExercises', '95');
+await sleep(300);
+check((await store('m.state.settings.restCompound')) === 180 && (await store('m.state.settings.restBetweenExercises')) === 95 && (await ev(`document.querySelector('#rest-restBetweenExercises').value`)) === '1:35', 'typed as m:ss or seconds, saved');
+await setValue('#rest-restIsolation', '2');
+await sleep(300);
+check((await waitToast(/Enter 0:10 to 15:00/)) && (await store('m.state.settings.restIsolation')) === 75, 'out of range: refused, nothing saved');
+await r19Day();
+await openToday();
+check((await chip('sq')) === '3:00', 'the new compound default shows on the Day screen');
+await ev(`import('./js/store.js').then(m => m.saveSettings({ restCompound: 150, restBetweenExercises: 90 }))`);
+
+// A custom exercise gets a Compound/Isolation picker (guessed from its name, yours to change).
+await click('[data-fkey="add-exercise"]');
+await sleep(500);
+await setValue('#picker-q', 'Gizmo Press Thing');
+await sleep(300);
+check((await ev(`document.querySelector('.picker-new [data-mechanic="compound"]')?.getAttribute('aria-checked')`)) === 'true', 'quick create: Compound/Isolation, guessed from the name (“Press” = compound)');
+await clickText('.picker-new .fchip', 'Shoulders');
+await click('.picker-new [data-mechanic="isolation"]');
+await click('.picker-quick-create');
+await sleep(700);
+check((await store(`m.catalogRecord('Gizmo Press Thing').mechanic`)) === 'isolation' && (await store(`m.mechanicFor('Gizmo Press Thing')`)) === 'isolation', 'your choice is saved with the exercise');
+
+// Units: weights and body measurements apart; lb steppers step by whole pounds; display only.
+await go('#/settings');
+check((await ev(`[...document.querySelectorAll('.settings-view h2')].map(h => h.textContent).indexOf('Units')`)) === 1, 'Units is its own card near the top of Settings');
+const dataBefore = await ev(`import('./js/store.js').then(m => JSON.stringify([m.allSessions(), m.bodyEntries()]))`);
+await click('#units-weight [data-unit="lb"]');
+await sleep(600);
+await click('#units-length [data-unit="cm"]');
+await sleep(600);
+check((await ev(`import('./js/store.js').then(m => JSON.stringify([m.allSessions(), m.bodyEntries()]))`)) === dataBefore, 'switching units changes no stored workout or body entry');
+check((await store('m.state.profile.units')) === 'lb' && (await store('m.state.settings.lengthUnit')) === 'cm'
+  && (await ev(`document.querySelector('#units-weight [data-unit="lb"]').getAttribute('aria-pressed') + document.querySelector('#units-length [data-unit="cm"]').getAttribute('aria-pressed')`)) === 'truetrue', 'lifting in lb, body in cm: saved separately');
+await r19Day();
+await openToday();
+const wIn = () => ev(`document.querySelector('[data-fkey="sq:0:w"]').value`);
+check((await wIn()) === '220.46' && /weight plus 5 lb$/.test(await ev(`document.querySelector('[data-fkey="sq:0:w+"]').getAttribute('aria-label')`)), `100 kg shows as 220.46 lb; the step is 5 lb (${await wIn()})`);
+await click('[data-fkey="sq:0:w+"]'); await sleep(150);
+const a1 = await wIn();
+await click('[data-fkey="sq:0:w+"]'); await sleep(150);
+const a2 = await wIn();
+await click('[data-fkey="sq:0:w-"]'); await sleep(150);
+const a3 = await wIn();
+check(J([a1, a2, a3]) === J(['225.46', '230.46', '225.46']), `lb steppers move exactly 5 lb: 220.46 → ${a1} → ${a2} → ${a3}`);
+await sleep(400);
+check(Math.abs((await sessionOf(TODAY)).exercises[0].sets[0].weight - 225.46 * 0.45359237) < 1e-3, 'stored in kg (225.46 lb = 102.27 kg)');
+await go('#/progress/~body');
+check(/\(cm\)/.test(await ev(`document.querySelector('.body-form legend')?.textContent ?? ''`)) && /\blb\b/.test(await ev(`document.querySelector('.body-form')?.textContent ?? ''`)), 'Body: weight in lb, measurements in cm');
+await go('#/settings');
+await click('#units-weight [data-unit="kg"]');
+await sleep(600);
+await click('#units-length [data-unit="in"]');
+await sleep(600);
+check((await store('m.state.profile.units')) === 'kg' && (await store('m.state.settings.lengthUnit')) === 'in' && (await ev(`import('./js/units.js').then(u => u.lUnit() + u.dUnit())`)) === 'inmi', 'kg with inches (and miles): any mix');
+await ev(`import('./js/store.js').then(m => m.saveSettings({ lengthUnit: null }))`);
+
+// 320, 360 and 412 px: the Day screen, the rest bar both ways, and Settings fit.
+for (const width of [320, 360, 412]) {
+  await send('Emulation.setDeviceMetricsOverride', { width, height: 780, deviceScaleFactor: 2, mobile: true });
+  await r19Day();
+  await openToday();
+  let over = await overflowing();
+  check((await ev(`document.documentElement.scrollWidth <= innerWidth`)) && over.length === 0, `${width} px Day: nothing spills${over.length ? ` (${J(over)})` : ''}`);
+  await ev(`document.querySelector('[data-exid="sq"]').scrollIntoView({ block: 'start' }); scrollBy(0, -70); true`);
+  await sleep(150);
+  await shot(`75-day-rest-${width}`);
+  for (const [label, act] of [['set', async () => { await tickSet('sq', 0); }], ['exercise', async () => { await tickSet('sq', 1); await tickSet('sq', 2); await sleep(400); }]]) {
+    await act();
+    const fits = await ev(`(()=>{const n=document.querySelector('.rest-bar .rt-next'), b=document.querySelector('.rest-bar').getBoundingClientRect(), nav=document.querySelector('.tabbar').getBoundingClientRect();
+      return !!n && n.scrollWidth <= n.clientWidth + 1 && n.scrollHeight <= n.clientHeight + 1 && b.bottom <= nav.top && b.left >= 0 && b.right <= innerWidth; })()`);
+    const small = await ev(`[...document.querySelectorAll('.rest-bar button')].filter(b => b.getBoundingClientRect().height < 44).length`);
+    check(fits && small === 0, `${width} px rest bar between ${label === 'set' ? 'sets' : 'exercises'}: “${(await restBar())?.text}” fits, above the nav, buttons ≥ 44 px`);
+    await shot(`${label === 'set' ? '76' : '77'}-rest-${label}-${width}`);
+  }
+  await ev(`import('./js/timer.js').then(t => { t.stopRest(); return true; })`);
+  await go('#/settings');
+  over = await overflowing();
+  const small = await ev(`[...document.querySelectorAll('#units button, #rest input')].filter(b => b.getBoundingClientRect().height < 44).map(b => b.id || b.textContent)`);
+  check((await ev(`document.documentElement.scrollWidth <= innerWidth`)) && over.length === 0 && small.length === 0, `${width} px Settings → Units and Rest timer: nothing spills, controls ≥ 44 px${small.length ? ` (${J(small)})` : ''}`);
+  await ev(`document.getElementById('units').scrollIntoView({ block: 'start' }); true`);
+  await sleep(150);
+  await shot(`78-settings-units-${width}`);
+  await ev(`document.getElementById('rest').scrollIntoView({ block: 'start' }); true`);
+  await sleep(150);
+  await shot(`79-settings-rest-${width}`);
+}
+await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+await ev(`Promise.all([import('./js/store.js'), import('./js/timer.js')]).then(async ([m, t]) => { t.stopRest(); if (m.getSession(${J(TODAY)})) await m.deleteSession(${J(TODAY)}); return true; })`);
 
 check(externalRequests.length === 0, `no network calls outside the app${externalRequests.length ? `: ${externalRequests.slice(0, 3).join(', ')}` : ''}`);
 
