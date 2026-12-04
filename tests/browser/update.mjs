@@ -23,7 +23,9 @@ const server = spawn('python3', ['-m', 'http.server', String(HTTP), '--bind', '1
 const chrome = spawn(CHROME, [
   '--headless=new', `--remote-debugging-port=${CDP}`, `--user-data-dir=${join(WORK, 'profile')}`,
   '--no-first-run', '--no-default-browser-check', ...(process.env.CI ? ['--no-sandbox'] : []), 'about:blank',
-], { stdio: 'ignore' });
+], { stdio: ['ignore', 'ignore', 'pipe'] });
+let chromeLog = ''; // Chrome's own errors, shown if it never starts
+chrome.stderr.on('data', (d) => { chromeLog = (chromeLog + d).slice(-2000); });
 
 let failures = 0;
 const check = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`); if (!cond) failures++; };
@@ -36,10 +38,12 @@ process.on('unhandledRejection', (e) => { console.error('ERROR', e); finish(2); 
 setTimeout(() => { console.error('ERROR timed out after 3 minutes'); finish(3); }, 180000).unref();
 
 let target;
-for (let i = 0; i < 75 && !target; i++) {
-  try { target = (await (await fetch(`http://127.0.0.1:${CDP}/json/list`)).json()).find((t) => t.type === 'page'); } catch { await sleep(200); }
+// A cold runner can take a while to start Chrome the first time (1.17.0 CI timed out at 15 s): allow 45 s.
+for (let i = 0; i < 225 && !target; i++) {
+  try { target = (await (await fetch(`http://127.0.0.1:${CDP}/json/list`)).json()).find((t) => t.type === 'page'); } catch { /* not up yet */ }
+  if (!target) await sleep(200);
 }
-if (!target) throw new Error('Chrome did not start');
+if (!target) throw new Error(`Chrome did not start within 45 s${chromeLog ? `:\n${chromeLog}` : ''}`);
 const ws = new WebSocket(target.webSocketDebuggerUrl);
 await new Promise((r) => ws.addEventListener('open', r));
 let seq = 0;

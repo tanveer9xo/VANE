@@ -27,7 +27,7 @@ const RANGES = [
 const METRICS = [
   { id: 'e1rm', label: 'Est. 1RM', name: 'est. 1RM', value: (x) => Math.round(toShownW(x.best.e1rm) * 10) / 10, fmt: (v) => `${fmtNum(v, 1)} ${wUnit()}`, pr: (x) => x.isE1rmPR },
   { id: 'top', label: 'Top weight', name: 'top weight', value: (x) => Math.round(toShownW(x.top.weight) * 100) / 100, fmt: (v) => `${fmtNum(v)} ${wUnit()}`, pr: (x) => x.isWeightPR },
-  { id: 'volume', label: 'Volume', name: 'volume', value: (x) => shownVolume(x.volume), fmt: (v) => `${fmtInt(v)} ${wUnit()}`, pr: () => false },
+  { id: 'volume', label: 'Volume', name: 'volume', value: (x) => shownVolume(x.volume), fmt: (v) => `${fmtInt(v)} ${wUnit()}`, pr: (x) => x.isVolumePR },
 ];
 const REPS_METRIC = { id: 'reps', label: 'Most reps', name: 'most reps', value: (x) => x.top.reps, fmt: (v) => `${v} reps`, pr: () => false };
 
@@ -263,7 +263,8 @@ function renderCharts(view, list, usage, arg, today) {
         h('h2', { id: 'chart-h' }, title),
         filters,
         chart,
-        metric.id === 'e1rm' ? h('p', { class: 'fine' }, 'Est. 1RM = weight × (1 + reps ÷ 30). PR marks a new best.') : null),
+        metric.id === 'e1rm' ? h('p', { class: 'fine' }, 'Est. 1RM = weight × (1 + reps ÷ 30). PR marks a new best.') : null,
+        metric.id === 'volume' ? h('p', { class: 'fine' }, 'Volume = weight × reps over ticked working sets. PR marks a Volume PR: more than any earlier session, on the same or fewer sets.') : null),
       h('section', { class: 'card list', 'aria-labelledby': 'recent-h' },
         h('h2', { id: 'recent-h', class: 'list-title' }, `History (${sessions.length})`),
         h('ul', { class: 'rows history' }, visible.map((x) => h('li', {},
@@ -272,6 +273,7 @@ function renderCharts(view, list, usage, arg, today) {
             h('span', { class: 'recent-sets num' }, formatSets(x.sets, true)),
             h('span', { class: 'recent-val num' },
               x.isE1rmPR || x.isWeightPR ? h('span', { class: 'pr-inline' }, icon('trophy'), h('span', { class: 'pr-tag' }, 'PR')) : null,
+              x.isVolumePR ? h('span', { class: 'pr-inline' }, h('span', { class: 'pr-tag vol-tag' }, 'Volume PR')) : null,
               metric.fmt(metric.value(x))))))),
         sessions.length > visible.length
           ? h('button', { class: 'btn subtle block', onclick: () => { showAll = true; draw(); } }, `Show all ${sessions.length} sessions`) : null));
@@ -287,7 +289,7 @@ function stat(label, value, sub) {
 function renderRecords(view, list, today) {
   const recs = allRecords(list, today);
   view.append(
-    h('p', { class: 'fine records-note' }, 'Heaviest set for at least that many reps. Only ticked working sets count.'),
+    h('p', { class: 'fine records-note' }, 'Heaviest set for at least that many reps, and the most volume in one session. Only ticked working sets count.'),
     h('ul', { class: 'records' }, recs.map((r) => {
       const rows = recordRows(r);
       return h('li', { class: 'card rec' },
@@ -303,6 +305,8 @@ function renderRecords(view, list, today) {
               h('th', { scope: 'row', class: 'num' }, row.label),
               h('td', { class: 'num' }, `${fmtWU(row.weight)} × ${row.reps}`),
               h('td', { class: 'n' }, formatShort(row.date, today))))))
-          : h('p', { class: 'muted' }, 'Bodyweight only. Add weight to set records.'));
+          : h('p', { class: 'muted' }, 'Bodyweight only. Add weight to set records.'),
+        r.volume ? h('p', { class: 'rec-volume' }, 'Best volume ', h('strong', { class: 'num' }, `${fmtInt(shownVolume(r.volume.volume))} ${wUnit()}`),
+          h('span', { class: 'muted' }, ` · ${r.volume.sets} set${r.volume.sets === 1 ? '' : 's'}, ${formatShort(r.volume.date, today)}`)) : null);
     })));
 }

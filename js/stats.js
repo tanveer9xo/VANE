@@ -62,7 +62,7 @@ export function formatSetGroups(sets) {
 /**
  * Per-session history for one exercise, oldest first.
  * Options: today — ignore planned (future) sessions; before — only dates strictly before.
- * Each entry: { date, sets, best: {weight, reps, e1rm}, top: {weight, reps}, volume, isE1rmPR, isWeightPR }
+ * Each entry: { date, sets, best: {weight, reps, e1rm}, top: {weight, reps}, volume, isE1rmPR, isWeightPR, isVolumePR }
  */
 export function exerciseHistory(sessions, key, { today, before } = {}) {
   const out = [];
@@ -86,12 +86,67 @@ export function exerciseHistory(sessions, key, { today, before } = {}) {
 
   let bestSoFar = -Infinity;
   let topSoFar = -Infinity;
+  let volRecord = null;
   out.forEach((h, i) => {
     h.isE1rmPR = i > 0 && h.best.e1rm > 0 && h.best.e1rm > bestSoFar + 1e-9;
     h.isWeightPR = i > 0 && h.top.weight > 0 && h.top.weight > topSoFar + 1e-9;
+    h.isVolumePR = isVolumePR(h, volRecord);
     bestSoFar = Math.max(bestSoFar, h.best.e1rm);
     topSoFar = Math.max(topSoFar, h.top.weight);
+    if (!volRecord || h.volume > volRecord.volume + 1e-9) volRecord = { volume: h.volume, sets: h.sets.length, date: h.date };
   });
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Volume PR (1.18): an exercise's total volume in one session (weight × reps over ticked working sets; warm-up sets
+// and cardio never count) beats every earlier session of it, using the same or fewer working sets than the session
+// that held the record. So one extra set can't make a PR on its own. Set-level PRs above are unchanged.
+// ---------------------------------------------------------------------------
+
+/** entry: { volume, sets }; record: { volume, sets } of the best earlier session, or null (a first time is no PR). */
+export function isVolumePR(entry, record) {
+  return !!record && entry.volume > 0 && entry.volume > record.volume + 1e-9 && entry.sets.length <= record.sets;
+}
+
+/** The best-volume session in a history (earliest on a tie): { volume, sets, date } or null. */
+export function volumeRecord(history) {
+  let rec = null;
+  for (const h of history) if (h.volume > 0 && (!rec || h.volume > rec.volume + 1e-9)) rec = { volume: h.volume, sets: h.sets.length, date: h.date };
+  return rec;
+}
+
+/**
+ * One exercise (by key) in `session` against its history before that date:
+ *   { volume, sets (ticked working sets), last: { volume, sets, date } | null, record: { volume, sets, date } | null,
+ *     delta (vs last; null without a last time), isPR }
+ * Planned (future) days get no PR.
+ */
+export function volumeCompare(sessions, session, key, today) {
+  const sets = session.exercises.filter((e) => exerciseKey(e.name) === key).flatMap((e) => e.sets).filter(isCompleteSet);
+  const volume = setsVolume(sets);
+  const prior = exerciseHistory(sessions, key, { today, before: session.date });
+  const lastH = prior.at(-1);
+  const last = lastH ? { volume: lastH.volume, sets: lastH.sets.length, date: lastH.date } : null;
+  const record = volumeRecord(prior);
+  return {
+    volume, sets: sets.length, last, record,
+    delta: last && sets.length ? volume - last.volume : null,
+    isPR: session.date <= today && isVolumePR({ volume, sets }, record),
+  };
+}
+
+/** Volume PRs in a session: Map(exercise id → volumeCompare result), first exercise of each name only. */
+export function volumePRsForSession(sessions, session, today) {
+  const out = new Map();
+  const seen = new Set();
+  for (const ex of session.exercises) {
+    const key = exerciseKey(ex.name);
+    if (ex.kind === 'cardio' || seen.has(key)) continue;
+    seen.add(key);
+    const c = volumeCompare(sessions, session, key, today);
+    if (c.isPR) out.set(ex.id, c);
+  }
   return out;
 }
 
@@ -163,11 +218,11 @@ function recordsFrom(history) {
   return rec;
 }
 
-/** { e1rm, reps: {1,3,5,8}, sessions, last } for one exercise, or null if never logged. */
+/** { e1rm, reps: {1,3,5,8}, volume: { volume, sets, date } | null, sessions, last } for one exercise, or null if never logged. */
 export function exerciseRecords(sessions, key, today) {
   const hist = exerciseHistory(sessions, key, { today });
   if (!hist.length) return null;
-  return { ...recordsFrom(hist), sessions: hist.length, last: hist[hist.length - 1].date };
+  return { ...recordsFrom(hist), volume: volumeRecord(hist), sessions: hist.length, last: hist[hist.length - 1].date };
 }
 
 /** Records for every logged exercise, alphabetical. */

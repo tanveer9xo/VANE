@@ -308,12 +308,12 @@ check(await exists('.add-row') && !(await exists('.fab')), 'inline Add exercise 
 const exNames = () => ev(`[...document.querySelectorAll('.ex .ex-name')].map(e=>e.textContent)`);
 check((await exNames())[0] === 'DB Chest Press' && (await exNames())[1] === 'Barbell Row', 'Upper template loaded');
 check((await text('.ex[data-exid] .last-time')).includes('32.5 × 8, 32.5 × 7'), `last time spaced: "${await text('.ex .last-time')}"`);
-check((await ev(`document.querySelector('.ex:nth-child(2) .hint-text span')?.textContent`)) === 'Last time: 8, 8, 8 reps.', `hint reason lists last time's reps ("${await ev(`document.querySelector('.ex:nth-child(2) .hint-text span')?.textContent`)}")`);
-check((await text('.ex:nth-child(2) .last-time')) === 'Last 40 × 8, 40 × 8, 40 × 8', `"Last" row shows every set (${await text('.ex:nth-child(2) .last-time')})`);
+check((await ev(`document.querySelector('.ex:nth-child(2 of .ex) .hint-text span')?.textContent`)) === 'Last time: 8, 8, 8 reps.', `hint reason lists last time's reps ("${await ev(`document.querySelector('.ex:nth-child(2 of .ex) .hint-text span')?.textContent`)}")`);
+check((await text('.ex:nth-child(2 of .ex) .last-time')) === 'Last 40 × 8, 40 × 8, 40 × 8', `"Last" row shows every set (${await text('.ex:nth-child(2 of .ex) .last-time')})`);
 const rowBg = (sel) => ev(`getComputedStyle(document.querySelector(${J(sel)})).backgroundColor`);
 const tickBg = (sel) => ev(`getComputedStyle(document.querySelector(${J(sel)}).querySelector('.tick-ic')).backgroundColor`);
 // Third exercise has no history → empty weight: can't be ticked.
-const third = '.ex:nth-child(3) .set-row:nth-child(1)';
+const third = '.ex:nth-child(3 of .ex) .set-row:nth-child(1)';
 check((await ev(`document.querySelector('${third} input').value`)) === '', 'first-time exercise: weight left empty');
 await click(`${third} .tick`);
 await sleep(150);
@@ -322,8 +322,8 @@ check(await ev(`document.querySelector('${third}').classList.contains('shake')`)
 check(await waitToast(/needs a weight/), 'toast says what is missing');
 check((await sessionOf(TODAY)) === null, 'a blocked tick saves nothing');
 // Tick the first set of the second exercise (Barbell Row 40×8 from last time).
-const row1 = '.ex:nth-child(2) .set-row:nth-child(1)';
-const row2 = '.ex:nth-child(2) .set-row:nth-child(2)';
+const row1 = '.ex:nth-child(2 of .ex) .set-row:nth-child(1)';
+const row2 = '.ex:nth-child(2 of .ex) .set-row:nth-child(2)';
 const undoneBg = await rowBg(row2);
 const undoneTick = await tickBg(row2);
 await click(`${row1} .tick`);
@@ -331,7 +331,7 @@ await sleep(300);
 check((await ev(`document.querySelector('${row1} .tick').getAttribute('aria-pressed')`)) === 'true', 'set ticked');
 check((await rowBg(row1)) !== undoneBg, `done row is tinted (${await rowBg(row1)} vs ${undoneBg})`);
 check((await tickBg(row1)) === UPPER_BLOCK && undoneTick !== UPPER_BLOCK, `done tick is filled in the session colour, open tick is an outline (${undoneTick})`);
-check(!(await exists('.ex:nth-child(2) .hint')), 'hint hidden once a set is ticked');
+check(!(await exists('.ex:nth-child(2 of .ex) .hint')), 'hint hidden once a set is ticked');
 check(J(await ev('window.__vib')).includes('12'), 'light haptic on tick');
 const s1 = await sessionOf(TODAY);
 check(s1?.startedAt > 0 && s1.exercises[1].sets[0].done === true, 'first tick saves the day and starts the clock');
@@ -339,7 +339,7 @@ check((await text('.hero-count')).startsWith('1 of '), `header count: "${await t
 check(await ev(`parseFloat(document.querySelector('.hero-fill').style.width) > 0`), 'progress bar fills');
 check(await visible('.rest-bar'), 'rest bar appears after a tick');
 check(await ev(`document.querySelector('.tabbar a[data-tab=timer]').classList.contains('running')`), 'Timer tab badge while running');
-check((await text('.ex:nth-child(2) .ex-count')).startsWith('1/3'), 'exercise header shows 1/3 sets');
+check((await text('.ex:nth-child(2 of .ex) .ex-count')).startsWith('1/3'), 'exercise header shows 1/3 sets');
 check(!(await ev(`[...document.querySelectorAll('#toasts .toast')].some(t => /finished/.test(t.textContent))`)), 'ticking a set (not the last) never says the workout is finished');
 await shot('02-day-ticked');
 
@@ -369,15 +369,15 @@ await shot('02-day-ticked');
 
 // Finish the exercise → collapse and move on.
 await click(`${row2} .tick`);
-await click('.ex:nth-child(2) .set-row:nth-child(3) .tick');
+await click('.ex:nth-child(2 of .ex) .set-row:nth-child(3) .tick');
 await sleep(900);
-check(await ev(`document.querySelector('.ex:nth-child(2)').classList.contains('collapsed')`), 'finished exercise collapses');
-check((await text('.ex:nth-child(2) .ex-summary')).startsWith('40×8 ×3'), `one-line summary: "${await text('.ex:nth-child(2) .ex-summary')}"`);
-check(await ev(`(()=>{const r=document.querySelector('.ex:nth-child(3)').getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight / 2})()`), 'scrolled to the next unfinished exercise');
-await click('.ex:nth-child(2) .ex-toggle');
+check(await ev(`document.querySelector('.ex:nth-child(2 of .ex)').classList.contains('collapsed')`), 'finished exercise collapses');
+check((await text('.ex:nth-child(2 of .ex) .ex-summary')).startsWith('40×8 ×3'), `one-line summary: "${await text('.ex:nth-child(2 of .ex) .ex-summary')}"`);
+check(await ev(`(()=>{const r=document.querySelector('.ex:nth-child(3 of .ex)').getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight / 2})()`), 'scrolled to the next unfinished exercise');
+await click('.ex:nth-child(2 of .ex) .ex-toggle');
 await sleep(200);
-check(await ev(`!document.querySelector('.ex:nth-child(2)').classList.contains('collapsed') && document.querySelectorAll('.ex:nth-child(2) .set-row').length === 3`), 'tap the summary to expand');
-await click('.ex:nth-child(2) .ex-toggle');
+check(await ev(`!document.querySelector('.ex:nth-child(2 of .ex)').classList.contains('collapsed') && document.querySelectorAll('.ex:nth-child(2 of .ex) .set-row').length === 3`), 'tap the summary to expand');
+await click('.ex:nth-child(2 of .ex) .ex-toggle');
 await sleep(200);
 
 // ---------------- timer tab: one shared timer ----------------
@@ -430,13 +430,13 @@ await clickText('.timer-mode button', 'Rest timer');
 // ---------------- finish workout ----------------
 await go(`#/day/${TODAY}`);
 // Per-exercise note on Barbell Row.
-await click('.ex:nth-child(2) .ex-head .icon-btn');
+await click('.ex:nth-child(2 of .ex) .ex-head .icon-btn');
 await sleep(250);
 await typeInto('#ex-note', 'Grip just outside knees');
 await sleep(400);
 await click('dialog[open] .sheet-head button');
 await sleep(300);
-check((await text('.ex:nth-child(2) .ex-note'))?.includes('Grip just outside knees') || (await sessionOf(TODAY)).exercises[1].note === 'Grip just outside knees', 'per-exercise note saved');
+check((await text('.ex:nth-child(2 of .ex) .ex-note'))?.includes('Grip just outside knees') || (await sessionOf(TODAY)).exercises[1].note === 'Grip just outside knees', 'per-exercise note saved');
 await click('.finish-btn');
 await sleep(300);
 check(await ev(`[...document.querySelectorAll('dialog[open] .summary dt')].map(d=>d.textContent).join('|')`) === 'Duration|Volume|Sets|PRs', 'finish sheet: duration, volume, sets, PRs');
@@ -569,6 +569,12 @@ await ev(`import('./js/store.js').then(async (m) => { await m.saveProfile({ heig
 
 // ---------------- cardio (1.14) ----------------
 const cardioCard = (name) => `.cardio-card[aria-label="${name}, cardio"]`;
+// 1.18: Remove sits in the cardio card's ⋯ menu (with Move up / Move down).
+const removeCardio = async (name) => {
+  await click(`${cardioCard(name)} .icon-btn[aria-label="${name} options"]`);
+  await sleep(250);
+  await click('dialog.sheet .menu-item.danger');
+};
 const addCardio = async (name) => {
   await click('.add-row');
   await sleep(400);
@@ -617,7 +623,7 @@ await addCardio('Rowing');
 await click(`${cardioCard('Rowing')} .cardio-done`);
 await sleep(300);
 check((await ev(`document.querySelector('${cardioCard('Rowing')} .cardio-done').getAttribute('aria-pressed')`)) === 'false' && (await waitToast(/Enter the time for Rowing/)), 'Done without a time: asks for the time');
-await click(`${cardioCard('Rowing')} .icon-btn[aria-label="Remove Rowing"]`);
+await removeCardio('Rowing');
 await sleep(400);
 // Start/Stop fills Time.
 await addCardio('Cycling');
@@ -627,7 +633,7 @@ check(/Stop 0:0[1-9]/.test(await text(`${cardioCard('Cycling')} .cardio-timer`))
 await click(`${cardioCard('Cycling')} .cardio-timer`);
 await sleep(300);
 check((await ev(`document.querySelector('${cardioCard('Cycling')} [data-fkey$=":min"]').value`)) === '0.1', 'Stop: Time is filled in');
-await click(`${cardioCard('Cycling')} .icon-btn[aria-label="Remove Cycling"]`);
+await removeCardio('Cycling');
 await sleep(400);
 for (let i = 0; i < 40 && (await ev(`[...document.querySelectorAll('#toasts .toast')].some(t => !t.hidden && t.getClientRects().length)`)); i++) await sleep(200);
 await ev(`window.scrollTo(0, 0); true`);
@@ -664,7 +670,7 @@ for (const width of [320, 412]) {
   const small = await ev(`[...document.querySelectorAll('.cardio-card .cardio-input, .cardio-card .cardio-timer, .cardio-card .cardio-done')].filter(b => b.getBoundingClientRect().height < 44).length`);
   check((await ev(`document.documentElement.scrollWidth <= innerWidth`)) && over.length === 0 && small === 0, `${width} px cardio card: nothing spills, every control ≥ 44 px${over.length ? ` (${J(over)})` : ''}`);
   await shot(`51-cardio-time-only-${width}`);
-  await click(`${cardioCard('Walking')} .icon-btn[aria-label="Remove Walking"]`);
+  await removeCardio('Walking');
   await sleep(400);
   await go('#/progress/~cardio/running');
   const over2 = await ev(`document.documentElement.scrollWidth <= innerWidth`);
@@ -827,7 +833,7 @@ check(await exists('.ex .pr-tag'), 'PR badge on the day screen when a set beat t
 await go(`#/day/${TODAY}`);
 await click('.add-row');
 await sleep(400);
-check(/^Search 8\d\d exercises$/.test(await ev(`document.getElementById('picker-q').placeholder`)), `picker searches the whole library (${await ev(`document.getElementById('picker-q').placeholder`)})`);
+check(/^Search [89]\d\d exercises$/.test(await ev(`document.getElementById('picker-q').placeholder`)), `picker searches the whole library (${await ev(`document.getElementById('picker-q').placeholder`)})`);
 check(J(await ev(`[...document.querySelectorAll('.picker-section')].map(e=>e.textContent)`)) === J(['Cardio', 'Recent', 'All exercises']), 'the Cardio group, then recent exercises on top');
 check((await ev(`document.querySelectorAll('.picker-opt').length`)) <= 60 && (await exists('.picker-more')), `only the first rows are drawn (${await ev(`document.querySelectorAll('.picker-opt').length`)}), “Show more” for the rest`);
 await shot('17-picker');
@@ -967,7 +973,7 @@ async function checkStack(where) {
   check(lastBottom <= (bar ? bar.top : nav.top) + 0.5, `${where}: last content (${Math.round(lastBottom)}) clears the ${bar ? 'rest bar' : 'nav'} (${Math.round(bar ? bar.top : nav.top)})`);
 }
 await go(`#/day/${TODAY}`);
-await click('.ex:nth-child(1) .set-row:nth-child(1) .tick'); // an open set on today's Upper → rest in the Upper colour
+await click('.ex:nth-child(1 of .ex) .set-row:nth-child(1) .tick'); // an open set on today's Upper → rest in the Upper colour
 await sleep(300);
 check(await ev(`document.querySelector('.rest-bar').classList.contains('t-green') && getComputedStyle(document.querySelector('.rest-bar')).backgroundColor === ${J(UPPER_BLOCK)}`), 'rest bar in the session colour');
 check(J(await ev(`[...document.querySelectorAll('.rest-bar button')].map(b => b.textContent.trim())`)) === J(['+15', 'Skip']) && (await text('.rest-bar .rt-label')).startsWith('Rest'), `rest bar: Rest, time, +15, Skip (${J(await ev(`[...document.querySelectorAll('.rest-bar button')].map(b => b.textContent)`))}, ${await text('.rest-bar .rt-label')})`);
@@ -1176,7 +1182,8 @@ await sleep(800);
 check(await ev(`navigator.serviceWorker.getRegistration().then(r => !!r?.active)`), 'service worker active');
 await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
 await send('Page.reload', { ignoreCache: true });
-await sleep(2000);
+// It renders in about 1.1 s on an idle machine (1.17 and 1.18 alike); give a busy one up to 6 s instead of a fixed 2 s.
+for (let i = 0; i < 60 && !(await ev(`!!document.querySelector('.cal-grid .cal-day')`).catch(() => false)); i++) await sleep(100);
 check(await exists('.cal-grid .cal-day'), 'reload offline: app renders');
 check(await ev(`document.fonts.ready.then(() => document.fonts.check('700 16px "Plus Jakarta Sans"') && [...document.fonts].some(f => f.family.includes('Plus Jakarta') && f.status === 'loaded'))`), 'font loads offline from the cache');
 check(await ev(`!!document.querySelector('.tabbar svg path') && !!document.querySelector('.cal-top .icon-btn svg path')`), 'icons render offline (inline sprite)');
@@ -1775,7 +1782,7 @@ const figures = () => ev(`Promise.all([import('./js/store.js'), import('./js/sta
 
 await warmupDay();
 await openToday();
-check(await ev(`document.querySelector('.ex-section').firstElementChild.matches('.warmup')`), 'warm-up: the first card on today’s workout, before any exercise');
+check(await ev(`document.querySelector('.ex-list').firstElementChild.matches('.warmup')`), 'warm-up: the first card on today’s workout, before any exercise');
 check(await ev(`(()=>{const t=document.querySelector('.warmup').textContent; return t.includes('5 min light cardio') && t.includes('Mobility: shoulders, elbows, hips, knees') && t.includes('Ramp-up sets: Squat') && t.includes('40 kg × 8, then 60 kg × 5')})()`),
   `warm-up checklist from today’s lifts: cardio, their joints, 40%/60% ramp-up of the first lift (${await ev(`document.querySelector('.warmup-steps')?.innerText.replace(/\\n/g, ' | ')`)})`);
 check((await ev(`document.querySelectorAll('.warmup-steps li').length`)) === 3 && (await ev(`document.querySelector('.warmup-tick').getAttribute('role') === 'checkbox' && document.querySelector('.warmup-tick').getAttribute('aria-checked') === 'false'`)), 'shown as a checklist card with a checkbox');
@@ -1813,7 +1820,7 @@ await click('.warmup-start');
 await sleep(300);
 const started = await sessionOf(TODAY);
 check(started.startedAt > 0 && started.warmup?.startedAt === started.startedAt && started.warmup.done === false, 'Start starts the workout timer (stored with the warm-up)');
-check(!(await exists('.warmup-start')) && (await text('.warmup .ex-sub')) === 'In progress' && J(await ticksOff()) === J([true, true, true, true, true]), 'started is not done: still locked, card says “In progress”');
+check(!(await exists('.warmup-start')) && /^Since \d\d:\d\d$/.test(await text('.warmup .ex-sub')) && J(await ticksOff()) === J([true, true, true, true, true]), `started is not done: still locked, card says “Since hh:mm” (${await text('.warmup .ex-sub')})`);
 await sleep(2200);
 {
   const c = await clockVsStart();
@@ -1824,7 +1831,7 @@ await sleep(2200);
 await send('Page.reload', {});
 await sleep(1800);
 check((await ev('location.hash')) === `#/day/${TODAY}` && J(await wu()) === J(started.warmup) && (await sessionOf(TODAY)).startedAt === started.startedAt, 'refresh mid-workout: the warm-up and the start time are kept');
-check((await text('.warmup .ex-sub')) === 'In progress' && !(await exists('.warmup-start')) && J(await ticksOff()) === J([true, true, true, true, true]), 'refresh: still in progress and still locked');
+check(/^Since \d\d:\d\d$/.test(await text('.warmup .ex-sub')) && !(await exists('.warmup-start')) && J(await ticksOff()) === J([true, true, true, true, true]), 'refresh: still in progress and still locked');
 await sleep(1100);
 {
   const c = await clockVsStart();
@@ -1837,7 +1844,7 @@ await click('.warmup-tick');
 await sleep(700);
 check((await ev(`document.querySelector('.warmup-tick').getAttribute('aria-checked')`)) === 'true' && (await wu()).done === true, 'ticking the warm-up marks it done (saved)');
 check(J(await ticksOff()) === J([false, false, false, false, false]) && (await lockHints()).length === 0, 'ticked: set controls unlock');
-check(!(await exists('.warmup-steps')) && (await text('.warmup .ex-sub')) === 'Done', 'the finished warm-up folds away, like a finished exercise');
+check(!(await exists('.warmup-steps')) && /^Done, (under 1|\d+) min$/.test(await text('.warmup .ex-sub')), `the finished warm-up folds away, like a finished exercise, with its length (${await text('.warmup .ex-sub')})`);
 check(await ev(`(()=>{const c=document.querySelector('[data-exid]'); const r=c.getBoundingClientRect(); return r.top >= -1 && r.top < 140 && c.contains(document.activeElement) && document.activeElement.matches('.tick')})()`),
   `ticking scrolls to the first exercise and focuses its first set (top ${await ev(`Math.round(document.querySelector('[data-exid]').getBoundingClientRect().top)`)})`);
 check((await figures()) === before, 'the warm-up changes no count, volume, record, est. 1RM, body map or consistency figure');
@@ -1907,6 +1914,270 @@ for (const width of [320, 360, 412]) {
 }
 await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
 await ev(`import('./js/store.js').then(async (m) => { await m.saveSettings({ requireWarmup: false }); await m.deleteSession(${J(TODAY)}); return true; })`);
+
+// ---------------- 1.18: warm-up times, reorder, search, Volume PRs, next-set targets ----------------
+// Today (Upper): Preacher Curl 20 × 10/6/6 (8–10 reps), Hack Squat 2 × 100, Treadmill 10 min. Last time (12 Nov, and
+// 5 Nov for the chart): the curl at 20 × 10, 6, 6 (440 kg) and 20 × 10, 5, 5 (400 kg). Names nothing else logs.
+const R6 = { prev: '2026-11-12', older: '2026-11-05' };
+const r6Day = (todayList = 'all') => ev(`Promise.all([import('./js/store.js'), import('./js/model.js'), import('./js/timer.js'), import('./js/cardio.js')]).then(async ([m, model, t, c]) => {
+  t.stopRest();
+  await m.saveProfile({ units: 'kg' }, { applySplit: false });
+  await m.saveSettings({ weightStep: 2.5, requireWarmup: false, autoStartRest: true });
+  for (const d of [${J(R6.older)}, ${J(R6.prev)}, ${J(TODAY)}]) if (m.getSession(d)) await m.deleteSession(d);
+  const ex = (id, name, sets) => ({ ...model.newExercise(name, sets.map(([w, r]) => ({ weight: w, reps: r })), { target: { sets: sets.length, repsMin: 8, repsMax: 10 } }), id });
+  const logged = (date, curl) => { const s = model.newSession(date, m.state.settings, 'Upper'); s.exercises = [ex('p' + date, 'Preacher Curl', curl)]; s.exercises[0].sets.forEach((x) => { x.done = true; }); return s; };
+  await m.addSession(logged(${J(R6.older)}, [[20, 10], [20, 5], [20, 5]]));
+  await m.addSession(logged(${J(R6.prev)}, [[20, 10], [20, 6], [20, 6]]));
+  const s = model.newSession(${J(TODAY)}, m.state.settings, 'Upper');
+  const all = { cu: ex('cu', 'Preacher Curl', [[20, 10], [20, 6], [20, 6]]), sq: ex('sq', 'Hack Squat', [[100, 8], [100, 8]]), tm: c.newCardioExercise('Treadmill', 'tm', 10) };
+  s.exercises = ${J('__LIST__')} === 'cardio' ? [all.tm] : ${J('__LIST__')} === 'none' ? [] : [all.cu, all.sq, all.tm];
+  await m.addSession(s);
+  return true; })`.replaceAll('__LIST__', todayList));
+const cards = () => ev(`[...document.querySelectorAll('.ex-list > [data-card]')].map(c => c.dataset.card).join()`);
+const hhmmOf = (ms) => ev(`import('./js/warmup.js').then(w => w.hhmm(${J(ms)}))`);
+const sheetBtn = async (sel) => { await sleep(250); await click(`dialog.sheet ${sel}`); await sleep(500); };
+const targetsOf = (id) => ev(`[...document.querySelectorAll('[data-exid="${id}"] .set-row')].map(r => r.querySelector('.set-target:not([hidden])')?.textContent ?? null)`);
+const restNext = () => ev(`document.querySelector('.rest-bar .rt-next')?.textContent ?? null`);
+const setReps = (id, i, v) => setValue(`[data-fkey="${id}:${i}:r"]`, String(v));
+const tickSet = async (id, i) => { await click(`[data-fkey="${id}:${i}:d"]`); await sleep(400); };
+
+// 1. Where the card shows on today (the 1.17 gaps): a cardio-only day and a workout with nothing in it yet.
+await r6Day('cardio');
+await openToday();
+check((await cards()) === 'warmup,tm' && J(await ev(`[...document.querySelectorAll('.warmup-steps li')].map(l => l.dataset.step)`)) === J(['cardio', 'mobility', 'build']),
+  `cardio-only day today: the warm-up shows first, with a cardio checklist (${await cards()})`);
+check((await ev(`document.querySelector('.warmup-steps').textContent`)).includes('Mobility: hips, knees, ankles'), 'cardio-only: mobility for hips, knees and ankles, no ramp-up sets');
+await r6Day('none');
+await openToday();
+check((await cards()) === 'warmup', 'a workout with no exercises yet: the warm-up still shows');
+
+// 2. Warm-up times: Start and tick set them; tap to type them (also after the fact); the total includes the warm-up.
+await r6Day();
+await openToday();
+check((await cards()) === 'warmup,cu,sq,tm', `order: warm-up, then the workout’s own order (${await cards()})`);
+check((await text('[data-fkey="warmup:start"] strong')) === '–:–' && (await text('[data-fkey="warmup:end"] strong')) === '–:–' && (await text('.wt-dur')) === 'Not started', 'before Start: no times yet');
+await click('.warmup-start');
+await sleep(400);
+const w1 = await wu();
+check((await text('[data-fkey="warmup:start"] strong')) === (await hhmmOf(w1.startedAt)) && /^Since \d\d:\d\d$/.test(await text('.warmup .ex-sub')), `Start sets the start time (${await text('[data-fkey="warmup:start"] strong')})`);
+await sleep(1200);
+await click('.warmup-tick');
+await sleep(700);
+const w2 = await wu();
+check(w2.done === true && w2.endedAt >= w1.startedAt && w2.startedAt === w1.startedAt, 'ticking sets the end time');
+check(/^Done, (under 1|\d+) min$/.test(await text('.warmup .ex-sub')), `the folded card shows the length (${await text('.warmup .ex-sub')})`);
+await click('[data-fkey="warmup:toggle"]');
+await sleep(300);
+check((await text('[data-fkey="warmup:end"] strong')) === (await hhmmOf(w2.endedAt)) && /min$/.test(await text('.wt-dur')), `opened: start ${await text('[data-fkey="warmup:start"] strong')}, end ${await text('[data-fkey="warmup:end"] strong')}, ${await text('.wt-dur')}`);
+// Forgot to tap Start: type the real times. A wrong order or a time still to come is refused, nothing saved.
+await click('[data-fkey="warmup:start"]');
+await sleep(300);
+check(await exists('dialog.sheet #wu-start') && (await ev(`document.activeElement?.id`)) === 'wu-start', 'tapping the start time opens the times sheet, focused on Start');
+await setValue('#wu-start', '08:40');
+await setValue('#wu-end', '08:30');
+await click('dialog.sheet button[type=submit]');
+await sleep(250);
+check((await text('#wu-err')) === 'The end time is before the start time.' && (await wu()).startedAt === w1.startedAt, `an end before the start is refused (“${await text('#wu-err')}”)`);
+await setValue('#wu-end', '23:55');
+await click('dialog.sheet button[type=submit]');
+await sleep(250);
+check(/hasn’t happened yet/.test(await text('#wu-err')), 'a time still to come is refused');
+await setValue('#wu-end', '08:52');
+await click('dialog.sheet button[type=submit]');
+await sleep(600);
+const w3 = await wu();
+const t840 = await ev(`import('./js/warmup.js').then(w => w.timeOnDate(${J(TODAY)}, '08:40'))`);
+check(w3.startedAt === t840 && w3.endedAt === t840 + 12 * 60000 && w3.manual === true && w3.done === true, `typed times are saved on the workout (${J(w3)})`);
+check((await text('.wt-dur')) === '12 min' && (await text('[data-fkey="warmup:start"] strong')) === '08:40' && (await text('[data-fkey="warmup:end"] strong')) === '08:52', 'the card shows 08:40, 08:52 and 12 min');
+{
+  const c = await ev(`(()=>{const t=document.querySelector('.hero-clock .num').textContent.split(':').map(Number); const s=t.length===3?t[0]*3600+t[1]*60+t[2]:t[0]*60+t[1]; return { shown: s, real: (Date.now() - ${t840}) / 1000 }; })()`);
+  check(c.real > 20 * 60 && Math.abs(c.shown - c.real) < 2.5, `the total runs from the typed warm-up start, warm-up included (${c.shown} s shown, ${Math.round(c.real)} s since 08:40)`);
+}
+await send('Page.reload', {});
+await sleep(1800);
+check(J(await wu()) === J(w3) && (await text('.warmup .ex-sub')) === 'Done, 12 min', 'refresh: the typed times stay');
+await shot('63-day-warmup-times');
+
+// 3. Next-set targets, "Target hit", the rest bar's Next, and a Volume PR (with no set-level PR).
+check(J(await targetsOf('cu')) === J(['Target 20 × 10', 'Target 20 × 7', 'Target 20 × 7']), `targets from the same set last time, +1 rep (${J(await targetsOf('cu'))})`);
+const repsBefore = await ev(`[...document.querySelectorAll('[data-exid="cu"] [data-fkey$=":r"]')].map(i => i.value)`);
+await tickSet('cu', 0);
+check((await targetsOf('cu'))[0] === 'Target hit 20 × 10' && (await ev(`document.querySelector('[data-exid="cu"] .set-target').classList.contains('hit')`)), `met: “Target hit” (${(await targetsOf('cu'))[0]})`);
+check((await restNext()) === 'Next: set 2, 20 × 7', `the rest bar shows the next set’s target (${await restNext()})`);
+check(J(await ev(`[...document.querySelectorAll('[data-exid="cu"] [data-fkey$=":r"]')].map(i => i.value)`)) === J(repsBefore), 'targets never change what’s in the inputs');
+await tickSet('cu', 1); // 20 × 6: short of 20 × 7
+check(J(await targetsOf('cu')) === J(['Target hit 20 × 10', 'Target was 20 × 7', 'Target 20 × 6']), `short: the next set keeps the weight and aims for at least those reps (${J(await targetsOf('cu'))})`);
+check((await restNext()) === 'Next: set 3, 20 × 6', `rest bar follows (${await restNext()})`);
+await ev(`document.querySelector('.rest-bar').scrollIntoView(); true`);
+await shot('64-day-targets');
+await setReps('cu', 2, 7);
+await tickSet('cu', 2); // 20 × 10, 6, 7 = 460 kg > 440 on 3 sets
+await sleep(500);
+check((await text('[data-exid="cu"] .vol-line')).trim() === 'Volume PR Volume +20 kg vs last time' && (await ev(`!!document.querySelector('[data-exid="cu"] .vol-line .pr-tag.vol-tag')`)),
+  `Volume PR badge and delta line on the card (“${await text('[data-exid="cu"] .vol-line')}”)`);
+check((await ev(`document.querySelector('.hero-pr').hidden`)) === true && (await ev(`import('./js/stats.js').then(st => import('./js/store.js').then(m => st.prsForSession(m.allSessions(), m.getSession(${J(TODAY)}), ${J(TODAY)}).size))`)) === 0,
+  'no set-level PR: the existing PR count stays at none');
+check((await restNext()) === 'Next: Hack Squat', `after an exercise: the next one (never logged, so no target) (${await restNext()})`);
+await ev(`document.querySelector('[data-exid="cu"]').scrollIntoView({ block: 'center' }); true`);
+await sleep(200);
+await shot('65-day-volume-pr');
+await ev(`import('./js/timer.js').then(t => { t.stopRest(); return true; })`);
+await click('.finish-btn');
+await sleep(400);
+check(await ev(`[...document.querySelectorAll('dialog.sheet .pr-list li')].some(li => li.querySelector('.vol-tag')?.textContent === 'Volume PR' && li.textContent.includes('Preacher Curl: 460 kg (was 440)'))`), 'the finish sheet lists the Volume PR');
+await click('dialog.sheet .sheet-head button');
+await sleep(300);
+await go('#/progress/~records');
+check(await ev(`[...document.querySelectorAll('.rec')].some(r => r.querySelector('.rec-name').textContent.includes('Preacher Curl') && (r.querySelector('.rec-volume')?.textContent ?? '').startsWith('Best volume 460 kg · 3 sets, '))`),
+  `Records show the best volume (${await ev(`[...document.querySelectorAll('.rec')].find(r => r.textContent.includes('Preacher Curl'))?.querySelector('.rec-volume')?.textContent`)})`);
+await go('#/progress/preacher%20curl');
+await clickText('.seg-btn', 'Volume');
+await sleep(300);
+check((await ev(`document.querySelectorAll('.chart-svg circle.dot.pr').length`)) === 2 && (await ev(`document.querySelectorAll('.history .vol-tag').length`)) === 2,
+  `Progress: Volume PRs marked on the Volume chart and in the history (${await ev(`document.querySelectorAll('.chart-svg circle.dot.pr').length`)} on the chart)`);
+await shot('66-progress-volume-pr');
+await clickText('.seg-btn', 'Est. 1RM');
+
+// 4. Reorder: menu, keyboard and drag, on today's workout; the warm-up moves the same way. That day only.
+await r6Day();
+await openToday();
+await click('[data-fkey="sq:more"]');
+await sheetBtn('[data-move="up"]');
+check((await cards()) === 'warmup,sq,cu,tm' && J((await sessionOf(TODAY)).exercises.map((e) => e.id)) === J(['sq', 'cu', 'tm']), `⋯ → Move up (saved: ${await cards()})`);
+await click('[data-fkey="tm:more"]');
+await sleep(250);
+check(await ev(`document.querySelector('dialog.sheet [data-move="down"]').disabled === true && document.querySelector('dialog.sheet .menu-item.danger').textContent.includes('Remove Treadmill')`), 'cardio has the same menu; the last card can’t move down');
+await click('dialog.sheet .sheet-head button');
+await sleep(300);
+await ev(`document.querySelector('[data-fkey="tm:grip"]').focus(); true`);
+await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 });
+await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 });
+await sleep(600);
+check((await cards()) === 'warmup,sq,tm,cu' && (await ev(`document.activeElement?.dataset.fkey`)) === 'tm:grip' && (await ev(`document.querySelector('.day-view > p[aria-live]').textContent`)) === 'Treadmill moved to 3 of 4.',
+  `grip + ↑ moves it, keeps focus and says where it went (${await cards()})`);
+await click('[data-fkey="warmup:more"]');
+await sheetBtn('[data-move="down"]');
+check((await cards()) === 'sq,warmup,tm,cu' && (await wu()).pos === 1, `the warm-up moves like any card (pos ${(await wu())?.pos})`);
+// Drag the curl (last) to the top with a finger.
+{
+  const g = await ev(`(()=>{document.querySelector('[data-card="cu"]').scrollIntoView({block:'center'}); const r=document.querySelector('[data-fkey="cu:grip"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  await sleep(200);
+  const top = await ev(`(()=>{const r=document.querySelector('.ex-list > [data-card]').getBoundingClientRect(); return r.top; })()`);
+  const pt = (x, y) => [{ x, y, id: 1, radiusX: 4, radiusY: 4, force: 1 }];
+  await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(g.x, g.y) });
+  for (let i = 1; i <= 12; i++) { await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(g.x, g.y + ((Math.max(top - 40, 100) - g.y) * i) / 12) }); await sleep(40); }
+  check(await ev(`!!document.querySelector('.ex-list > .dragging')`), 'dragging: the card lifts');
+  // Held near the top: the page scrolls up under the finger until the curl passes the first card (slower runs need longer).
+  for (let i = 0; i < 150 && (await cards()) !== 'cu,sq,warmup,tm'; i++) { await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(g.x, 60 + (i % 2)) }); await sleep(80); }
+  if ((await cards()) !== 'cu,sq,warmup,tm') console.log(`  (drag: still ${await cards()} at scrollY ${await ev('scrollY')})`);
+  await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await sleep(700);
+}
+check((await cards()) === 'cu,sq,warmup,tm' && J((await sessionOf(TODAY)).exercises.map((e) => e.id)) === J(['cu', 'sq', 'tm']) && (await wu()).pos === 2,
+  `drag by the grip: the curl to the top, saved (${await cards()}, warm-up at ${(await wu())?.pos})`);
+await send('Page.reload', {});
+await sleep(1800);
+check((await cards()) === 'cu,sq,warmup,tm', 'refresh: the order stays');
+{
+  const exp = await ev(`import('./js/store.js').then(m => JSON.parse(JSON.stringify(m.exportPayload())))`);
+  const mine = exp.sessions.find((x) => x.date === TODAY);
+  const back = (await ev(`import('./js/model.js').then(m => m.migrateBackup(${J(exp)}))`)).sessions.find((x) => x.date === TODAY);
+  check(J(mine.exercises.map((e) => e.name)) === J(['Preacher Curl', 'Hack Squat', 'Treadmill']) && mine.warmup.pos === 2
+    && J(back.exercises.map((e) => e.name)) === J(['Preacher Curl', 'Hack Squat', 'Treadmill']) && back.warmup.pos === 2, 'the order and the warm-up’s place are in the JSON backup and come back on import');
+}
+check(J(await store(`m.state.templates.Upper.map(t => t.name)`)) !== J(['Preacher Curl', 'Hack Squat', 'Treadmill']) && !(await store(`m.state.templates.Upper.some(t => t.name === 'Preacher Curl')`)), 'moving changes that day only: the template is untouched');
+await ev('scrollTo(0, 0); true');
+await sleep(200);
+await shot('67-day-reordered');
+
+// A planned day and a logged day reorder too; "Save this order to the template" writes it to the template.
+const tmplBefore = await store(`m.state.templates`);
+await go(`#/day/${futureDay}`);
+const fType = await ev(`document.querySelector('.hero-type').textContent`);
+const plannedCards = (await cards()).split(',');
+await click(`[data-fkey="${plannedCards[1]}:more"]`);
+await sheetBtn('[data-move="up"]');
+const fSaved = await sessionOf(futureDay);
+const fNames = fSaved?.exercises.map((e) => e.name) ?? [];
+check(!!fSaved && (await cards()) === [plannedCards[1], plannedCards[0], ...plannedCards.slice(2)].join(), `planned day (${futureDay}): Move up works, and saves that day (${fNames.slice(0, 3).join(', ')})`);
+check(J(await store(`m.state.templates`)) === J(tmplBefore), 'the template is unchanged until you ask');
+await click(`[data-fkey="${plannedCards[0]}:more"]`);
+await sheetBtn('[data-move="template"]');
+const tType = fSaved.type;
+const tAfter = await store(`m.state.templates[${J(tType)}].map(t => t.name)`);
+check(J(tAfter.slice(0, 2)) === J(fNames.slice(0, 2)) && tAfter.length === tmplBefore[tType].length && (await waitToast(/Saved this order to the .* template/)),
+  `“Save this order to the ${fType} template” (now ${tAfter.slice(0, 3).join(', ')}…)`);
+await ev(`import('./js/store.js').then(async m => { await m.saveTemplates(${J(tmplBefore)}); await m.deleteSession(${J(futureDay)}); return true; })`);
+const LOGGED = '2026-11-04'; // a logged day of its own (two ticked exercises, no warm-up)
+await ev(`Promise.all([import('./js/store.js'), import('./js/model.js')]).then(async ([m, model]) => {
+  const s = model.newSession(${J(LOGGED)}, m.state.settings, 'Pull');
+  s.exercises = ['Face Pull', 'Barbell Shrug'].map((n) => model.newExercise(n, [{ weight: 20, reps: 12 }]));
+  s.exercises.forEach((e) => { e.sets[0].done = true; });
+  await m.addSession(s); return true; })`);
+await go(`#/day/${LOGGED}`);
+const loggedBefore = (await sessionOf(LOGGED)).exercises.map((e) => e.name);
+const lc = (await cards()).split(',');
+check(!lc.includes('warmup'), 'a logged day without a warm-up has no warm-up card');
+await click(`[data-fkey="${lc[1]}:more"]`);
+await sheetBtn('[data-move="up"]');
+const loggedAfter = (await sessionOf(LOGGED)).exercises.map((e) => e.name);
+check(J(loggedAfter) === J([loggedBefore[1], loggedBefore[0], ...loggedBefore.slice(2)]), `a logged day reorders too (${loggedAfter.join(', ')})`);
+await click(`[data-fkey="${lc[1]}:more"]`);
+await sheetBtn('[data-move="down"]');
+check(J((await sessionOf(LOGGED)).exercises.map((e) => e.name)) === J(loggedBefore), 'and moves back');
+await ev(`import('./js/store.js').then((m) => m.deleteSession(${J(LOGGED)}))`);
+
+// 5. Search: synonyms, typos, and "Create custom exercise 'X'" with a muscle picker when nothing matches.
+await openToday();
+await click('[data-fkey="add-exercise"]');
+await sleep(500);
+const pickerNames = () => ev(`[...document.querySelectorAll('.picker-opt .opt-name')].map(e => e.textContent)`);
+await setValue('#picker-q', 'supinated row');
+await sleep(250);
+check((await pickerNames()).includes('Reverse Grip Bent-Over Rows') && (await pickerNames()).includes('Underhand Seated Cable Row'), `“supinated row” finds the reverse-grip and underhand rows (${(await pickerNames()).slice(0, 4).join(', ')})`);
+await setValue('#picker-q', 'pulldwon');
+await sleep(250);
+check((await pickerNames()).some((n) => /Pulldown/.test(n)), 'a typo still finds it (“pulldwon”)');
+await setValue('#picker-q', 'squat bulgarian');
+await sleep(250);
+check((await pickerNames())[0] === 'Bulgarian Split Squat', `words in any order, and the supplement list (${(await pickerNames())[0]})`);
+await setValue('#picker-q', 'Zottman Hammer Row');
+await sleep(250);
+check((await exists('.picker-new')) && (await text('.picker-quick-create')).trim() === 'Create custom exercise “Zottman Hammer Row”' && (await ev(`document.querySelector('.picker-quick-create').disabled`)),
+  'nothing matches: “Create custom exercise ‘X’” from the search text, waiting for a muscle');
+await shot('68-picker-create');
+await clickText('.picker-new .fchip', 'Back');
+await sleep(150);
+await click('.picker-quick-create');
+await sleep(700);
+check(!(await exists('dialog.picker')) && (await sessionOf(TODAY)).exercises.some((e) => e.name === 'Zottman Hammer Row') && J(await store(`m.catalogRecord('Zottman Hammer Row').primary`)) === J(['Back']),
+  'picking a muscle and Create adds it to the workout, with that muscle');
+
+// 6. 320, 360 and 412 px: the new controls fit, are 44 px tall, and the rest bar's Next line isn't cut off.
+for (const width of [320, 360, 412]) {
+  await send('Emulation.setDeviceMetricsOverride', { width, height: 780, deviceScaleFactor: 2, mobile: true });
+  await r6Day();
+  await openToday();
+  await click('.warmup-start');
+  await sleep(300);
+  await click('.warmup-tick');
+  await sleep(700);
+  await click('[data-fkey="warmup:toggle"]');
+  await sleep(300);
+  await tickSet('cu', 0);
+  const over = await overflowing();
+  const small = await ev(`[...document.querySelectorAll('.drag-handle, .wt-time, .warmup button, [data-exid] .ex-head button, .rest-bar button')].filter(b => b.offsetParent && b.getBoundingClientRect().height < 44).map(b => b.className)`);
+  const narrow = await ev(`[...document.querySelectorAll('.drag-handle')].filter(b => b.offsetParent && b.getBoundingClientRect().width < 24).length`);
+  const cut = await ev(`(()=>{const n=document.querySelector('.rest-bar .rt-next'); return !n || n.scrollWidth > n.clientWidth})()`);
+  check((await ev(`document.documentElement.scrollWidth <= innerWidth`)) && over.length === 0 && small.length === 0 && narrow === 0 && !cut,
+    `${width} px 1.18 day: nothing spills, controls ≥ 44 px tall, grips ≥ 24 px wide, “${await restNext()}” fits${over.length ? ` (${J(over)})` : ''}${small.length ? ` (small: ${J(small.slice(0, 3))})` : ''}`);
+  check(await ev(`(()=>{const b=document.querySelector('.rest-bar').getBoundingClientRect(), n=document.querySelector('.tabbar').getBoundingClientRect(); return b.bottom <= n.top})()`), `${width} px: the taller rest bar stays above the nav`);
+  await ev('scrollTo(0, 0); true');
+  await sleep(150);
+  await shot(`63-day-1-18-${width}`);
+}
+await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+await ev(`Promise.all([import('./js/store.js'), import('./js/timer.js')]).then(async ([m, t]) => { t.stopRest(); for (const d of [${J(R6.older)}, ${J(R6.prev)}, ${J(TODAY)}]) if (m.getSession(d)) await m.deleteSession(d); return true; })`);
 
 check(externalRequests.length === 0, `no network calls outside the app${externalRequests.length ? `: ${externalRequests.slice(0, 3).join(', ')}` : ''}`);
 

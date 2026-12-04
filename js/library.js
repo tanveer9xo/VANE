@@ -2,16 +2,20 @@
 // per-exercise catalog: which library entry a name you log is, which muscles it trains, custom or not.
 // Logged history is keyed by exercise name and is never renamed; the catalog only adds information to a name.
 import { groupsFromDataset, normalizeGroups, V4_MUSCLE_TO_GROUP } from './muscles.js';
+import { withSupplement } from './supplement.js';
 
 export const LIBRARY_URL = 'data/exercises.json';
 
 let cache = null;
-/** The bundled library: [{ id, name, primaryMuscles, secondaryMuscles, equipment, level, category }]. */
+/**
+ * The bundled library plus a few common gym exercises it lacks (supplement.js):
+ * [{ id, name, primaryMuscles, secondaryMuscles, equipment, level, category }].
+ */
 export async function loadLibrary() {
   if (cache) return cache;
   const res = await fetch(LIBRARY_URL);
   if (!res.ok) throw new Error(`Exercise library unavailable (${res.status})`);
-  cache = await res.json();
+  cache = withSupplement(await res.json(), normaliseName);
   return cache;
 }
 export const setLibraryForTests = (list) => { cache = list; };

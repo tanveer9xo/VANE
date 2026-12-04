@@ -1,4 +1,4 @@
-// Exercise picker: the bundled library (876 exercises) plus your own exercises and history.
+// Exercise picker: the bundled library (876 exercises, plus supplement.js) and your own exercises and history.
 // Search on top so the phone keyboard never hides results; muscle and equipment filter chips;
 // favourites and recents first; only the first rows are drawn ("Show more" adds more) so it stays fast.
 import { h, icon, toast } from '../ui.js';
@@ -9,6 +9,7 @@ import { cleanName, exerciseKey } from '../model.js';
 import { formatSets } from '../stats.js';
 import { formatShort } from '../dates.js';
 import { GROUPS, EQUIPMENT, equipmentLabel, groupsFromDataset } from '../muscles.js';
+import { itemWords, scoreItem } from '../search.js';
 
 const PAGE = 40;
 
@@ -82,6 +83,12 @@ export function openExercisePicker({ usage = new Map(), present = new Set(), las
 
     const lastDate = (it) => usage.get(it.key)?.lastDate ?? '';
     const matches = (it) => (!muscle || it.primary.includes(muscle)) && (!equipment || it.equipment === equipment);
+    // Search words per item (search.js): its name, the short name shown, your own name for it, its equipment.
+    const wordsOf = new Map();
+    const words = (it) => {
+      if (!wordsOf.has(it)) wordsOf.set(it, itemWords({ names: [it.name, exName(it.name), it.alias].filter(Boolean), equipment: it.equipment }));
+      return wordsOf.get(it);
+    };
 
     function compute() {
       const q = cleanName(input.value).toLowerCase();
@@ -95,17 +102,14 @@ export function openExercisePicker({ usage = new Map(), present = new Set(), las
         if (recent.length) sections.push({ title: 'Recent', rows: recent });
         sections.push({ title: 'All exercises', rows: rest, limited: true });
       } else {
-        const words = q.split(' ').filter(Boolean);
+        // Synonyms, short forms, small typos, words in any order (search.js). Yours and recent ones first on a tie.
         const rank = (it) => {
-          // The full name or the short one shown in the list ("bench press" finds "Barbell Bench Press - Medium Grip").
-          const short = exName(it.name).toLowerCase();
-          const n = words.every((w) => it.key.includes(w)) ? it.key : short;
-          if (!words.every((w) => n.includes(w))) return -1;
-          return (n === q ? 0 : n.startsWith(q) ? 1 : n.split(/[\s-]/).some((w) => w.startsWith(words[0])) ? 2 : 3) - (it.record ? 0.5 : 0);
+          const r = scoreItem(q, words(it), exName(it.name));
+          return r == null ? null : r - (it.record ? 0.5 : 0) - (lastDate(it) ? 0.25 : 0); // lower is better; can go below 0
         };
-        const rows = all.filter(matches).map((it) => ({ it, r: q ? rank(it) : 0 })).filter((x) => x.r >= 0)
+        const rows = all.filter(matches).map((it) => ({ it, r: q ? rank(it) : 0 })).filter((x) => x.r != null)
           .sort((a, b) => a.r - b.r || (lastDate(b.it) > lastDate(a.it) ? 1 : -1) || a.it.name.localeCompare(b.it.name)).map((x) => x.it);
-        const cardioHits = !muscle && !equipment ? cardioItems.filter((it) => words.every((w) => it.name.toLowerCase().includes(w) || 'cardio'.includes(w))) : [];
+        const cardioHits = !muscle && !equipment ? cardioItems.filter((it) => scoreItem(q, itemWords({ names: [it.name, 'cardio'] }), it.name) != null) : [];
         if (cardioHits.length) sections.push({ title: 'Cardio', rows: cardioHits });
         sections.push({ title: `${rows.length} result${rows.length === 1 ? '' : 's'}`, rows, limited: true });
       }
@@ -123,9 +127,12 @@ export function openExercisePicker({ usage = new Map(), present = new Set(), las
           nodes.push(h('button', { type: 'button', class: 'btn subtle block picker-more', onclick: () => { limit += PAGE * 2; compute(); } },
             `Show ${Math.min(PAGE * 2, sec.rows.length - limit)} more`));
         }
-        if (!sec.rows.length) nodes.push(h('p', { class: 'muted picker-empty' }, allowNew ? 'Nothing matches. Clear a filter, or create it as a custom exercise.' : 'Nothing matches. Clear a filter or try another word.'));
+        if (!sec.rows.length && !(allowNew && q)) nodes.push(h('p', { class: 'muted picker-empty' }, allowNew ? 'Nothing matches. Clear a filter, or create it as a custom exercise.' : 'Nothing matches. Clear a filter or try another word.'));
       }
-      if (allowNew && q && !all.some((it) => it.key === q)) {
+      const nothing = sections.every((sec) => !sec.rows.length);
+      if (allowNew && q && nothing) {
+        nodes.push(quickCreate(cleanName(input.value)));
+      } else if (allowNew && q && !all.some((it) => it.key === q)) {
         nodes.push(h('button', { type: 'button', class: 'add-row picker-create-q', onclick: () => openCreate(cleanName(input.value)) }, icon('plus'), `Create “${cleanName(input.value)}”`));
       }
       list.replaceChildren(...nodes);
@@ -179,6 +186,38 @@ export function openExercisePicker({ usage = new Map(), present = new Set(), las
       else await store.ensureExercise(it.name);
       result = it.name;
       dlg.close();
+    }
+
+    /**
+     * Nothing matches: "Create custom exercise 'X'" right here, named from the search and with a muscle to pick
+     * (the muscle filter, if one is on, is picked already). "More options" opens the full form.
+     */
+    function quickCreate(name) {
+      let pick = muscle;
+      const create = h('button', { type: 'button', class: 'btn primary block picker-quick-create', disabled: !pick }, icon('plus'), `Create custom exercise “${name}”`);
+      const chipsEl = h('div', { class: 'filter-row wrap', role: 'radiogroup', 'aria-label': `Main muscle for ${name}` }, GROUPS.map((g) => h('button', {
+        type: 'button', class: 'fchip', role: 'radio', 'aria-checked': String(g === pick), dataset: { value: g },
+        onclick: () => {
+          pick = g;
+          chipsEl.querySelectorAll('.fchip').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.value === pick)));
+          create.disabled = false;
+          create.focus();
+        },
+      }, g)));
+      create.addEventListener('click', async () => {
+        if (!pick) return;
+        try {
+          const rec = await store.createCustomExercise({ name, primary: pick });
+          result = rec.name;
+          dlg.close();
+        } catch (err) { toast(err.message); }
+      });
+      return h('section', { class: 'picker-new', 'aria-label': 'Create custom exercise' },
+        h('p', { class: 'picker-new-q' }, `No exercise matches “${name}”.`),
+        h('p', { class: 'label' }, 'Which muscle does it mainly train?'),
+        chipsEl,
+        create,
+        h('button', { type: 'button', class: 'btn subtle small', onclick: () => openCreate(name) }, 'More options'));
     }
 
     // ---------- create a custom exercise ----------

@@ -35,7 +35,7 @@ const ALIAS = {
   play: 'player-play', pause: 'player-pause', more: 'dots', note: 'notes', gear: 'settings', info: 'info-circle',
   up: 'trending-up', down: 'trending-down', same: 'equal', vibrate: 'device-mobile-vibration', skip: 'player-skip-forward',
   reset: 'rotate', undo: 'arrow-back-up', appearance: 'sun-moon', csv: 'file-spreadsheet', heart: 'heart-rate-monitor',
-  target: 'target-arrow', box: 'download', next: 'arrow-right', ruler: 'ruler-measure',
+  target: 'target-arrow', box: 'download', next: 'arrow-right', ruler: 'ruler-measure', grip: 'grip-vertical',
 };
 
 /** The VANE app icon, inline (decorative: the wordmark next to it carries the name). */

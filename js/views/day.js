@@ -13,25 +13,36 @@ import {
 } from '../model.js';
 import {
   lastSetsFor, lastLoggedSets, formatSet, lastSessionOfType, prsForSession, prSetCount, formatSets, formatSetGroups, fmtNum, fmtInt, sessionVolume,
-  sessionSetCount, exerciseUsage, isLoggedSet,
+  sessionSetCount, exerciseUsage, isLoggedSet, volumeCompare, volumePRsForSession,
 } from '../stats.js';
 import {
   scheduledFor, exercisesFromTemplate, plannedExercise, templateItemFor, templateFor, restSecondsFor, weightStepFor,
-  copySessionTo,
+  copySessionTo, WARMUP_ID, moveItem, dayOrder, applyDayOrder, reorderTemplate,
 } from '../plan.js';
-import { suggest } from '../progression.js';
+import { suggest, setTargets, targetHit } from '../progression.js';
 import { startRest, stopRest, getRest, formatClock, formatElapsed, buzz } from '../timer.js';
 import { setKeepAwake, wakeLockSupported } from '../wakelock.js';
 import { todayISO, addDays, formatDayTitle, formatShort, monthOf, monthKey, relativeDay, isValidISODate } from '../dates.js';
 import { openExercisePicker } from './picker.js';
 import { groupIcon } from '../muscles.js';
-import { buildWarmup, showsWarmup, warmupOf, warmupLocks, startWarmup, setWarmupDone, WARMUP_HINT } from '../warmup.js';
+import {
+  buildWarmup, showsWarmup, warmupOf, warmupLocks, startWarmup, setWarmupDone, WARMUP_HINT, hhmm, timeOnDate, checkWarmupTimes,
+  setWarmupTimes, warmupDuration, workoutElapsed, warmupPos, setWarmupPos,
+} from '../warmup.js';
 
 const REST_PRESETS = [45, 60, 90, 120, 180, 240];
 const SET_CYCLE = { working: 'warmup', warmup: 'failure', failure: 'working' };
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const isExDone = (ex) => (isCardioExercise(ex) ? !!ex.cardio?.done : ex.sets.length > 0 && ex.sets.every((s) => s.done));
+/** 754 000 ms → "13 min"; under a minute → "under 1 min"; an hour or more → "1 h 5 min". */
+const fmtMinutes = (ms) => {
+  const m = Math.round(ms / 60000);
+  if (ms < 60000) return 'under 1 min';
+  return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`;
+};
+/** A suggested set: "20 × 8" (bodyweight: "BW × 12"), in the shown unit. */
+const fmtTargetSet = (t) => `${t.weight === 0 ? 'BW' : fmtW(t.weight)} × ${t.reps}`;
 
 export function renderDay(root, date) {
   const today = todayISO();
@@ -65,6 +76,8 @@ export function renderDay(root, date) {
   let heroObserver = null;
   let mini = null;
   const cardioTimers = new Set(); // running Start/Stop timers on cardio cards
+  const lastFor = new Map(); // exercise id → last time's working sets (targets)
+  const live = h('p', { class: 'sr-only', 'aria-live': 'polite' }); // "Squat moved to 2 of 5"
 
   // A day starts from its type's template, in order, cardio included (a Cardio day's template is Treadmill).
   function buildSession(type) {
@@ -86,7 +99,7 @@ export function renderDay(root, date) {
     // The whole screen takes the session colour: header, progress, buttons, done tint, rest bar.
     view.className = `view day-view t-${heroSlug() ?? 'none'}`;
     const top = hero();
-    view.replaceChildren(top, miniBar(), body);
+    view.replaceChildren(top, miniBar(), body, live);
     heroObserver?.disconnect();
     heroObserver = new IntersectionObserver(([e]) => view.querySelector('.day-mini')?.classList.toggle('show', !e.isIntersecting && !!session && session.type !== BREAK), { threshold: 0 });
     heroObserver.observe(top.querySelector('.hero-row') ?? top);
@@ -167,13 +180,15 @@ export function renderDay(root, date) {
       ] : null);
   }
 
+  // Total time runs from the warm-up start (or the first ticked set) to the finish, warm-up included (warmup.js).
   function tickClock() {
-    if (!barEls || !session?.startedAt) return;
+    paintWarmupClock();
+    const ms = barEls && session ? workoutElapsed(session, Date.now()) : null;
+    if (ms == null) return;
     barEls.clock.hidden = false;
-    const end = session.finishedAt ?? Date.now();
-    barEls.clock.lastChild.textContent = formatElapsed(end - session.startedAt);
-    if (mini) mini.clock.textContent = formatElapsed(end - session.startedAt);
-    barEls.clock.setAttribute('aria-label', `${session.finishedAt ? 'Workout took' : 'Elapsed'} ${formatElapsed(end - session.startedAt)}`);
+    barEls.clock.lastChild.textContent = formatElapsed(ms);
+    if (mini) mini.clock.textContent = formatElapsed(ms);
+    barEls.clock.setAttribute('aria-label', `${session.finishedAt ? 'Workout took' : 'Elapsed'} ${formatElapsed(ms)}`);
   }
   const clockHandle = setInterval(tickClock, 1000);
 
@@ -249,9 +264,11 @@ export function renderDay(root, date) {
     // A past planned day with nothing logged: offer an optional one-tap reason.
     if (draft && when === 'past') parts.push(skipReasonRow());
 
-    exList = h('div', { class: 'ex-list' }, session.exercises.map((ex) => exerciseGroup(ex, list)));
+    // The day's cards in order: exercises, cardio, and the warm-up card where it sits (first unless moved).
+    const byId = new Map(session.exercises.map((ex) => [ex.id, ex]));
+    exList = h('div', { class: 'ex-list' }, cardOrder().map((id) => (id === WARMUP_ID ? warmupCard() : exerciseGroup(byId.get(id), list))));
     parts.push(h('section', { class: 'ex-section', 'aria-label': 'Exercises' },
-      showsWarmup(session, when) ? warmupCard() : null,
+      h('p', { class: 'sr-only', id: 'grip-help' }, 'Drag, or use the up and down arrow keys, to change the order. Changes this day only.'),
       exList,
       session.exercises.length ? null : h('p', { class: 'muted empty-ex' }, 'No exercises yet. Add one to get going.'),
       h('button', { class: 'add-row', onclick: addExerciseFlow, dataset: { fkey: 'add-exercise' } }, icon('plus'), 'Add exercise')));
@@ -283,7 +300,8 @@ export function renderDay(root, date) {
 
   function finishBlock() {
     if (session.finishedAt) {
-      const took = session.startedAt ? ` in ${formatElapsed(session.finishedAt - session.startedAt)}` : '';
+      const ms = workoutElapsed(session, session.finishedAt);
+      const took = ms != null ? ` in ${formatElapsed(ms)}` : '';
       return h('div', { class: 'card finished-row' },
         h('span', { class: 'check-dot' }, icon('check')),
         h('span', {}, `Workout finished${took}`),
@@ -383,6 +401,7 @@ export function renderDay(root, date) {
       delete session.warmup;
     } else {
       session.exercises = exercisesFromTemplate(t, store.state.templates, store.allSessions(), date, today);
+      if (session.warmup) Object.assign(session, setWarmupPos(session, 0)); // a new list: the warm-up goes first again
     }
     await structural();
   }
@@ -452,11 +471,15 @@ export function renderDay(root, date) {
     const prs = prsForSession(store.allSessions(), session, today);
     const done = sessionSetCount(session);
     const planned = session.exercises.reduce((n, e) => n + e.sets.filter((x) => x.type !== 'warmup').length, 0);
-    const end = session.finishedAt ?? Date.now();
+    const total = workoutElapsed(session, Date.now());
     const lines = [...prs.entries()].flatMap(([id, info]) => {
       const ex = session.exercises.find((e) => e.id === id);
-      return info.lines.map((l) => `${ex?.name}: ${l}`);
+      return info.lines.map((l) => ({ tag: 'PR', text: `${ex?.name}: ${l}` }));
     });
+    for (const [id, c] of volumePRsForSession(store.allSessions(), session, today)) {
+      const ex = session.exercises.find((e) => e.id === id);
+      lines.push({ tag: 'Volume PR', text: `${ex?.name}: ${fmtInt(shownVolume(c.volume))} ${wUnit()} (was ${fmtInt(shownVolume(c.record.volume))})` });
+    }
     const ok = await sheet({
       title: session.finishedAt ? 'Workout summary' : 'Finish workout',
       build: (close) => {
@@ -472,11 +495,12 @@ export function renderDay(root, date) {
           },
         },
         h('dl', { class: 'summary' },
-          stat('Duration', session.startedAt ? formatElapsed(end - session.startedAt) : 'Not timed'),
+          stat('Duration', total != null ? formatElapsed(total) : 'Not timed'),
           stat('Volume', `${fmtInt(shownVolume(sessionVolume(session)))} ${wUnit()}`),
           stat('Sets', `${done} of ${planned}`),
           stat('PRs', String(prSetCount(prs)))),
-        lines.length ? h('ul', { class: 'pr-list' }, lines.map((l) => h('li', {}, icon('trophy'), h('span', { class: 'pr-tag' }, 'PR'), ` ${l}`))) : null,
+        lines.length ? h('ul', { class: 'pr-list' }, lines.map((l) => h('li', {}, icon('trophy'),
+          h('span', { class: `pr-tag${l.tag === 'PR' ? '' : ' vol-tag'}` }, l.tag), ` ${l.text}`))) : null,
         cardioDone.length ? h('p', { class: 'fin-cardio' }, icon('run'), ` Cardio: ${cardioDone.map((e) => `${e.name} ${fmtNum(e.cardio.minutes, 1)} min`).join(', ')}`) : null,
         h('div', { class: 'field' }, h('label', { for: 'fin-notes', class: 'label' }, 'Notes'), notes),
         canFinish || session.finishedAt ? null : h('p', { class: 'muted' }, 'Nothing done yet. Tick a set or mark a cardio entry Done.'),
@@ -503,12 +527,16 @@ export function renderDay(root, date) {
       weight: e.sets.find((x) => x.type !== 'warmup' && x.weight > 0)?.weight ?? null,
       step: weightStepFor(e, store.state.settings),
     }));
-    const steps = buildWarmup(lifts, { fmt: fmtWU });
+    const steps = buildWarmup(lifts, { fmt: fmtWU, cardio: session.exercises.filter(isCardioExercise).map((e) => e.name) });
     const collapsed = (w.done && !expanded.has('warmup')) || shut.has('warmup');
-    const running = !!session.startedAt;
-    const sub = w.done ? 'Done' : running ? 'In progress' : 'About 10 minutes, before your first lift';
-    return h('article', { class: `card warmup${w.done ? ' complete' : ''}${collapsed ? ' collapsed' : ''}`, 'aria-label': 'Warm-up' },
+    const running = w.startedAt != null || (when === 'today' && !!session.startedAt);
+    const dur = warmupDuration(session, Date.now());
+    // Short enough for one or two lines beside the grip, tick and menu at 320 px; the times sit in the card below.
+    const sub = w.done ? (dur != null && w.endedAt != null ? `Done, ${fmtMinutes(dur)}` : 'Done')
+      : w.startedAt != null ? `Since ${hhmm(w.startedAt)}` : running ? 'In progress' : 'About 10 min';
+    return h('article', { class: `card warmup${w.done ? ' complete' : ''}${collapsed ? ' collapsed' : ''}`, 'aria-label': 'Warm-up', dataset: { card: WARMUP_ID } },
       h('header', { class: 'ex-head' },
+        gripButton(WARMUP_ID, 'Warm-up'),
         h('button', {
           class: 'ex-toggle', 'aria-expanded': String(!collapsed), dataset: { fkey: 'warmup:toggle' },
           onclick: () => {
@@ -517,18 +545,88 @@ export function renderDay(root, date) {
           },
         },
         h('span', { class: 'ex-tile' }, icon('stretching')),
-        h('span', { class: 'ex-text' }, h('h3', { class: 'ex-name' }, 'Warm-up'), h('span', { class: 'ex-sub' }, sub)),
+        h('span', { class: 'ex-text' }, h('h3', { class: 'ex-name' }, 'Warm-up'), h('span', { class: 'ex-sub warmup-sub' }, sub)),
         icon(collapsed ? 'chevD' : 'chevU', 'ex-chev')),
         h('button', {
           class: 'tick warmup-tick', role: 'checkbox', 'aria-checked': String(w.done), 'aria-label': 'Warm-up done',
           dataset: { fkey: 'warmup:done' }, onclick: () => toggleWarmup(!w.done),
-        }, h('span', { class: 'tick-ic' }, icon('check')))),
+        }, h('span', { class: 'tick-ic' }, icon('check'))),
+        h('button', { class: 'icon-btn subtle', 'aria-label': 'Warm-up options', dataset: { fkey: 'warmup:more' }, onclick: openWarmupSheet }, icon('more'))),
       collapsed ? null : h('ul', { class: 'warmup-steps', 'aria-label': 'Warm-up checklist' }, steps.map((st) => h('li', { dataset: { step: st.id } },
         h('span', { class: 'ws-mark', 'aria-hidden': 'true' }),
         h('span', { class: 'ws-text' }, h('strong', {}, st.title), h('span', {}, st.detail))))),
-      collapsed || running || w.done ? null : h('button', {
+      collapsed ? null : warmupTimes(w),
+      collapsed || running || w.done || when !== 'today' ? null : h('button', {
         class: 'btn session block warmup-start', dataset: { fkey: 'warmup:start' }, onclick: startWarmupNow,
       }, icon('play'), 'Start'));
+  }
+
+  /** Start and end (hh:mm), each a button that opens the times sheet, and the warm-up's length. */
+  function warmupTimes(w) {
+    const time = (key, label, ms) => h('button', {
+      class: 'wt-time', type: 'button', dataset: { fkey: `warmup:${key}` }, onclick: () => editWarmupTimes(key),
+      'aria-label': ms != null ? `Warm-up ${label.toLowerCase()} ${hhmm(ms)}. Change` : `Add the warm-up ${label.toLowerCase()} time`,
+    }, h('span', { class: 'wt-label' }, label), h('strong', { class: 'num' }, ms != null ? hhmm(ms) : '–:–'));
+    return h('div', { class: 'warmup-times' },
+      time('start', 'Start', w.startedAt), time('end', 'End', w.endedAt ?? null),
+      h('span', { class: 'wt-dur num', 'aria-live': 'off' }, warmupDurText()));
+  }
+  const warmupDurText = () => {
+    const w = warmupOf(session);
+    const ms = warmupDuration(session, Date.now());
+    if (ms == null) return w.startedAt == null ? 'Not started' : '';
+    return w.endedAt != null ? fmtMinutes(ms) : `${fmtMinutes(ms)} so far`;
+  };
+  function paintWarmupClock() {
+    const el = view.querySelector('.wt-dur');
+    if (el) el.textContent = warmupDurText();
+  }
+
+  function openWarmupSheet() {
+    const order = cardOrder();
+    const at = order.indexOf(WARMUP_ID);
+    sheet({
+      title: 'Warm-up',
+      build: (close) => h('div', { class: 'menu' },
+        menuItem('clock', 'Edit start and end times', () => { close(); editWarmupTimes('start'); }),
+        moveItems(WARMUP_ID, at, order.length, close)),
+    });
+  }
+
+  /** Typed times (also after the fact). An end time marks it done; the workout's total starts at the warm-up start. */
+  async function editWarmupTimes(focus = 'start') {
+    const w = warmupOf(session);
+    const res = await sheet({
+      title: 'Warm-up times',
+      build: (close) => {
+        const st = h('input', { id: 'wu-start', type: 'time', value: hhmm(w.startedAt) });
+        const en = h('input', { id: 'wu-end', type: 'time', value: hhmm(w.endedAt) });
+        const err = h('p', { class: 'form-error', id: 'wu-err', role: 'alert', hidden: true });
+        requestAnimationFrame(() => (focus === 'end' ? en : st).focus());
+        return h('form', {
+          class: 'stack', noValidate: true,
+          onsubmit: (e) => {
+            e.preventDefault();
+            const a = st.value ? timeOnDate(date, st.value) : null;
+            const b = en.value ? timeOnDate(date, en.value) : null;
+            const msg = (st.value && a == null) || (en.value && b == null) ? 'Enter times as hh:mm.' : checkWarmupTimes(a, b, Date.now());
+            if (msg) { err.textContent = msg; err.hidden = false; return; }
+            close({ a, b });
+          },
+        },
+        h('p', { class: 'muted' }, 'Forgot to tap Start or tick it? Enter the times here. An end time marks the warm-up done. The workout’s total time starts at the warm-up start.'),
+        h('div', { class: 'wt-fields' },
+          h('div', { class: 'field' }, h('label', { for: 'wu-start', class: 'label' }, 'Start'), st),
+          h('div', { class: 'field' }, h('label', { for: 'wu-end', class: 'label' }, 'End'), en)),
+        err,
+        h('button', { class: 'btn primary block', type: 'submit' }, 'Save times'));
+      },
+    });
+    if (!res) return;
+    Object.assign(session, setWarmupTimes(session, res.a, res.b));
+    expanded.add('warmup');
+    await structural();
+    view.querySelector(`[data-fkey="warmup:${focus}"]`)?.focus({ preventScroll: true });
   }
 
   /** Start: the workout timer starts now (it's the session's own startedAt), so elapsed time includes the warm-up. */
@@ -538,19 +636,143 @@ export function renderDay(root, date) {
     view.querySelector('[data-fkey="warmup:done"]')?.focus({ preventScroll: true });
   }
 
-  /** Tick: done, then bring the first open exercise into view. Untick is always allowed and never touches a set. */
+  /** Tick: done (end time now), then bring the next open exercise into view. Untick never touches a set. */
   async function toggleWarmup(done) {
-    Object.assign(session, setWarmupDone(session, done, Date.now()));
+    // An earlier day: only the done mark changes; its times are typed in, never "now".
+    Object.assign(session, setWarmupDone(session, done, when === 'today' ? Date.now() : null));
     expanded.delete('warmup');
     shut.delete('warmup');
     if (done) buzz(12);
     await structural();
     if (!done) return;
-    const next = session.exercises.find((e) => !isExDone(e)) ?? session.exercises[0];
+    const after = session.exercises.slice(warmupPos(session));
+    const next = after.find((e) => !isExDone(e)) ?? session.exercises.find((e) => !isExDone(e)) ?? session.exercises[0];
     const card = next && view.querySelector(`[data-exid="${next.id}"]`);
     if (!card) return;
     card.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
     (card.querySelector('.tick[aria-pressed="false"]') ?? card.querySelector('.ex-toggle'))?.focus({ preventScroll: true });
+  }
+
+  // ---------- order: move up/down (each card's menu), drag handles, save the order to the template ----------
+  const showsWarmupCard = () => showsWarmup(session, when);
+  /** The day's cards in order (ids; WARMUP_ID where the warm-up card is). */
+  const cardOrder = () => dayOrder(session.exercises, showsWarmupCard() ? warmupPos(session) : null);
+  const cardName = (id) => (id === WARMUP_ID ? 'Warm-up' : exLabel(session.exercises.find((e) => e.id === id)?.name ?? ''));
+
+  async function applyOrder(order, id) {
+    const before = cardOrder().join();
+    if (order.join() === before) return;
+    const r = applyDayOrder(session.exercises, order);
+    session.exercises = r.exercises;
+    if (r.warmupPos != null && (session.warmup || r.warmupPos > 0)) Object.assign(session, setWarmupPos(session, r.warmupPos));
+    await structural();
+    const at = cardOrder().indexOf(id);
+    live.textContent = `${cardName(id)} moved to ${at + 1} of ${order.length}.`;
+    view.querySelector(`[data-fkey="${CSS.escape(`${id}:grip`)}"]`)?.focus({ preventScroll: true });
+  }
+  async function moveCard(id, delta) {
+    const order = cardOrder();
+    const from = order.indexOf(id);
+    if (from < 0 || from + delta < 0 || from + delta >= order.length) return;
+    await applyOrder(moveItem(order, from, from + delta), id);
+    view.querySelector(`[data-card="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
+  }
+
+  const menuItem = (ic, label, fn, extra = {}) => h('button', { class: 'menu-item', type: 'button', onclick: fn, ...extra }, icon(ic), h('span', {}, label));
+  /** Move up / Move down / Save this order to the template, for any card's menu. */
+  function moveItems(id, at, count, close) {
+    return [
+      menuItem('arrow-up', 'Move up', () => { close(); moveCard(id, -1); }, { disabled: at <= 0, dataset: { move: 'up' } }),
+      menuItem('arrow-down', 'Move down', () => { close(); moveCard(id, 1); }, { disabled: at >= count - 1, dataset: { move: 'down' } }),
+      canSaveOrder() ? menuItem('list-check', `Save this order to the ${typeName(session.type)} template`, () => { close(); saveOrderToTemplate(); }, { dataset: { move: 'template' } }) : null,
+    ];
+  }
+
+  const canSaveOrder = () => !!session?.type && session.type !== BREAK && templateFor(session.type, store.state.templates).length > 1;
+
+  /** The template's exercises that are in this day take this day's order; nothing is added or removed. */
+  async function saveOrderToTemplate() {
+    const name = typeName(session.type);
+    const r = reorderTemplate(templateFor(session.type, store.state.templates), session.exercises.map((e) => e.name));
+    const extra = r.missing.length ? ` ${r.missing.length === 1 ? `${exLabel(r.missing[0])} isn’t` : `${r.missing.length} exercises aren’t`} in it, so left out.` : '';
+    if (!r.moved) { toast(`The ${name} template already has this order.${extra}`); return; }
+    await store.saveTemplates({ ...store.state.templates, [session.type]: r.items });
+    toast(`Saved this order to the ${name} template.${extra}`);
+  }
+
+  /** Grip on each card: drag it, or focus it and press the arrow keys. */
+  function gripButton(id, name) {
+    return h('button', {
+      class: 'drag-handle', type: 'button', 'aria-label': `Move ${name}`, 'aria-describedby': 'grip-help', dataset: { fkey: `${id}:grip` },
+      onkeydown: (e) => {
+        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+        e.preventDefault();
+        moveCard(id, e.key === 'ArrowUp' ? -1 : 1);
+      },
+      onpointerdown: (e) => startDrag(e, id),
+    }, icon('grip'));
+  }
+
+  /**
+   * Drag: the card follows the finger and swaps places as it passes the middle of the card above or below; the new
+   * order is saved on release. Near the top or bottom of the screen the page scrolls.
+   */
+  function startDrag(e, id) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const card = exList?.querySelector(`[data-card="${CSS.escape(id)}"]`);
+    if (!card) return;
+    e.preventDefault();
+    const startY = e.clientY;
+    const startScroll = scrollY;
+    const top0 = card.offsetTop;
+    let moved = false;
+    let lastY = startY;
+    const place = () => {
+      for (let guard = 0; guard < 50; guard++) {
+        const prev = card.previousElementSibling;
+        const next = card.nextElementSibling;
+        const mid = (el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
+        if (prev?.dataset.card && lastY < mid(prev)) exList.insertBefore(card, prev);
+        else if (next?.dataset.card && lastY > mid(next)) exList.insertBefore(next, card);
+        else break;
+      }
+      card.style.transform = `translateY(${lastY - startY + (scrollY - startScroll) - (card.offsetTop - top0)}px)`;
+    };
+    // Held near the top or bottom edge (even without moving), the page keeps scrolling and the card keeps its place.
+    let raf = 0;
+    const edgeScroll = () => {
+      raf = 0;
+      const dir = lastY < 90 ? -1 : lastY > innerHeight - 150 ? 1 : 0;
+      if (!moved || !dir) return;
+      const before = scrollY;
+      scrollBy(0, dir * 12);
+      if (scrollY === before) return; // reached the end of the page
+      place();
+      raf = requestAnimationFrame(edgeScroll);
+    };
+    const onMove = (ev) => {
+      lastY = ev.clientY;
+      if (!moved && Math.abs(lastY - startY) < 6) return;
+      if (!moved) { moved = true; card.classList.add('dragging'); }
+      place();
+      if (!raf) raf = requestAnimationFrame(edgeScroll);
+    };
+    const end = (ev) => {
+      cancelAnimationFrame(raf);
+      raf = 0;
+      removeEventListener('pointermove', onMove);
+      removeEventListener('pointerup', end);
+      removeEventListener('pointercancel', end);
+      card.classList.remove('dragging');
+      card.style.transform = '';
+      if (!moved) return;
+      const order = [...exList.children].map((c) => c.dataset.card).filter(Boolean);
+      if (ev.type === 'pointercancel') { render(); return; }
+      applyOrder(order, id);
+    };
+    addEventListener('pointermove', onMove);
+    addEventListener('pointerup', end);
+    addEventListener('pointercancel', end);
   }
 
   // ---------- exercises ----------
@@ -569,7 +791,7 @@ export function renderDay(root, date) {
   function cardioCard(ex) {
     const c = ex.cardio;
     const act = activityFor(ex.name);
-    const art = h('article', { class: `card ex cardio-card${c.done ? ' complete' : ''}`, dataset: { exid: ex.id }, 'aria-label': `${ex.name}, cardio` });
+    const art = h('article', { class: `card ex cardio-card${c.done ? ' complete' : ''}`, dataset: { exid: ex.id, card: ex.id }, 'aria-label': `${ex.name}, cardio` });
     const calcTag = { distanceKm: h('span', { class: 'calc-tag', hidden: true }, 'calculated'), speedKmh: h('span', { class: 'calc-tag', hidden: true }, 'calculated') };
     const ins = {};
     const shown = { minutes: (v) => fmtNum(v, 1), distanceKm: (v) => fmtD(v, 2), speedKmh: (v) => fmtSp(v, 1), incline: (v) => fmtNum(v, 1), kcal: (v) => String(v) };
@@ -667,10 +889,11 @@ export function renderDay(root, date) {
     const sub = h('span', { class: 'ex-sub' }, summary());
     art.append(
       h('header', { class: 'ex-head' },
+        gripButton(ex.id, ex.name),
         h('span', { class: 'ex-tile' }, icon(act?.icon ?? 'run')),
         h('span', { class: 'ex-text' }, h('h3', { class: 'ex-name' }, ex.name), sub),
         doneBtn,
-        h('button', { class: 'icon-btn subtle', 'aria-label': `Remove ${ex.name}`, onclick: () => removeExercise(ex) }, icon('trash'))),
+        h('button', { class: 'icon-btn subtle', 'aria-label': `${ex.name} options`, dataset: { fkey: `${ex.id}:more` }, onclick: () => openCardioSheet(ex) }, icon('more'))),
       h('div', { class: 'cardio-body' },
         h('div', { class: 'cardio-time' }, field('minutes', 'Time', 'min'), timerBtn),
         h('div', { class: 'cardio-grid' },
@@ -678,6 +901,17 @@ export function renderDay(root, date) {
           field('incline', 'Incline', '%'), field('kcal', 'Calories', 'kcal', 'numeric'))));
     updateCalc();
     return art;
+  }
+
+  /** A cardio entry's menu: move it, save the order, remove it. */
+  function openCardioSheet(ex) {
+    const order = cardOrder();
+    sheet({
+      title: ex.name,
+      build: (close) => h('div', { class: 'menu' },
+        moveItems(ex.id, order.indexOf(ex.id), order.length, close),
+        h('button', { class: 'menu-item danger', type: 'button', onclick: () => { close(); removeExercise(ex); } }, icon('trash'), h('span', {}, `Remove ${ex.name}`))),
+    });
   }
 
   /** Every exercise (sets and cardio) done on a past or today's day finishes the workout; undo straight after reopens it. */
@@ -700,11 +934,12 @@ export function renderDay(root, date) {
     const last = lastSetsFor(list, exerciseKey(ex.name), date, today);
     const lastAll = lastLoggedSets(list, exerciseKey(ex.name), date, today); // every set, warm-ups included
     const nDone = ex.sets.filter((s) => s.done).length;
-    const art = h('article', { class: `card ex${collapsed ? ' collapsed' : ''}${done ? ' complete' : ''}`, dataset: { exid: ex.id }, 'aria-label': exLabel(ex.name) });
+    const art = h('article', { class: `card ex${collapsed ? ' collapsed' : ''}${done ? ' complete' : ''}`, dataset: { exid: ex.id, card: ex.id }, 'aria-label': exLabel(ex.name) });
     const sub = collapsed && done ? h('span', { class: 'ex-sub ex-summary num' }, formatSetGroups(ex.sets) || `${nDone} sets`, h('span', { class: 'pr-slot' }))
       : h('span', { class: 'ex-sub' }, targetText(ex.target) ?? `${ex.sets.length} set${ex.sets.length === 1 ? '' : 's'}`);
 
     art.append(h('header', { class: 'ex-head' },
+      gripButton(ex.id, exLabel(ex.name)),
       h('button', {
         class: 'ex-toggle', 'aria-expanded': String(!collapsed), dataset: { fkey: `${ex.id}:toggle` },
         onclick: () => {
@@ -717,12 +952,16 @@ export function renderDay(root, date) {
       done ? h('span', { class: 'check-dot', title: 'All sets done' }, icon('check'))
         : h('span', { class: 'ex-count num' }, `${nDone}/${ex.sets.length}`, h('span', { class: 'sr-only' }, ' sets done')),
       icon(collapsed ? 'chevD' : 'chevU', 'ex-chev')),
-      h('button', { class: 'icon-btn subtle', 'aria-label': `${exLabel(ex.name)} options`, onclick: () => openExerciseSheet(ex) }, icon('more'))));
+      h('button', { class: 'icon-btn subtle', 'aria-label': `${exLabel(ex.name)} options`, dataset: { fkey: `${ex.id}:more` }, onclick: () => openExerciseSheet(ex) }, icon('more'))),
+      // Total volume against last time, and a Volume PR badge (filled in by refreshDerived).
+      h('p', { class: 'vol-line', hidden: true }));
+    lastFor.set(ex.id, last);
     if (collapsed) return art;
 
     const rest = restSecondsFor(ex, store.state.settings);
     const step = weightStepFor(ex, store.state.settings);
     const lock = locked();
+    const targets = targetsFor(ex);
     art.append(...[
       h('div', { class: 'ex-info' },
         h('button', {
@@ -736,7 +975,7 @@ export function renderDay(root, date) {
       hintLine(ex, last, step),
       h('p', { class: 'pr-line', hidden: true }),
       lock ? h('p', { class: 'lock-hint', id: `lock-${ex.id}` }, icon('lock'), h('span', {}, WARMUP_HINT)) : null,
-      h('div', { class: 'sets', role: 'list' }, ex.sets.map((set, i) => setRow(ex, set, i, step, lock))),
+      h('div', { class: 'sets', role: 'list' }, ex.sets.map((set, i) => setRow(ex, set, i, step, lock, targets[i]))),
       h('button', { class: 'btn ghost small add-set', dataset: { fkey: `${ex.id}:add` }, disabled: lock, onclick: () => addSet(ex) }, icon('plus'), 'Add set'),
     ].filter(Boolean));
     return art;
@@ -787,6 +1026,7 @@ export function renderDay(root, date) {
               onclick: () => { ex.restSeconds = sec; close(); structural(); },
             }, formatClock(sec * 1000))))),
           h('div', { class: 'menu' },
+            moveItems(ex.id, cardOrder().indexOf(ex.id), cardOrder().length, close),
             ex.sets.length ? h('button', { class: 'menu-item', onclick: () => { close(); removeSet(ex, ex.sets.length - 1); } }, icon('minus'), h('span', {}, 'Remove last set')) : null,
             h('button', { class: 'menu-item danger', onclick: () => { close(); removeExercise(ex); } }, icon('trash'), h('span', {}, `Remove ${exLabel(ex.name)}`))));
       },
@@ -796,7 +1036,45 @@ export function renderDay(root, date) {
   /** Select the whole value on focus so typing replaces it (needs a tick on iOS). */
   function selectAll(e) { const el = e.target; setTimeout(() => el.select(), 0); }
 
-  function setRow(ex, set, i, step, lock = false) {
+  /**
+   * Next-set targets (progression.js setTargets): today only, from the same set last time, updated as sets are ticked.
+   * Suggestions only — never written into a set.
+   */
+  function targetsFor(ex) {
+    if (when !== 'today' || isCardioExercise(ex)) return [];
+    const last = lastFor.has(ex.id) ? lastFor.get(ex.id) : lastSetsFor(store.allSessions(), exerciseKey(ex.name), date, today);
+    return setTargets(last?.sets, ex.target, weightStepFor(ex, store.state.settings), ex.sets);
+  }
+
+  /** The line under a set: "Target 20 × 8", or once ticked "Target hit" / "Target was 20 × 8". */
+  function paintTarget(el, set, t) {
+    el.hidden = !t;
+    if (!t) return;
+    const hit = set.done && targetHit(set, t);
+    el.classList.toggle('hit', hit);
+    el.replaceChildren(...(hit
+      ? [icon('check'), h('strong', {}, 'Target hit'), h('span', { class: 'muted num' }, ` ${fmtTargetSet(t)}`)]
+      : [h('span', { class: 'num' }, `${set.done ? 'Target was' : 'Target'} ${fmtTargetSet(t)}`)]));
+  }
+
+  /** "Next: set 3, 20 × 8" for the rest bar: the next open set here, else the next open exercise ("Next: Squat, 100 × 5"). */
+  function nextUp(ex, i) {
+    const describe = (e, j, other) => {
+      const t = targetsFor(e)[j];
+      const what = other ? exLabel(e.name) : `set ${j + 1}`;
+      return `Next: ${what}${e.sets[j].type === 'warmup' ? ' (warm-up)' : ''}${t ? `, ${fmtTargetSet(t)}` : ''}`;
+    };
+    const here = ex.sets.findIndex((s, j) => j > i && !s.done);
+    const j = here >= 0 ? here : ex.sets.findIndex((s) => !s.done);
+    if (j >= 0) return describe(ex, j, false);
+    const k = session.exercises.indexOf(ex);
+    const nx = [...session.exercises.slice(k + 1), ...session.exercises.slice(0, k)].find((e) => !isExDone(e));
+    if (!nx) return null;
+    if (isCardioExercise(nx)) return `Next: ${nx.name}`;
+    return describe(nx, Math.max(0, nx.sets.findIndex((s) => !s.done)), true);
+  }
+
+  function setRow(ex, set, i, step, lock = false, target = null) {
     const n = i + 1;
     // Locked until the warm-up is ticked: the controls stay visible, with the hint above the sets.
     const off = lock ? { disabled: true, 'aria-describedby': `lock-${ex.id}` } : {};
@@ -862,6 +1140,11 @@ export function renderDay(root, date) {
         h('span', { class: 'val' }, repsIn, h('span', { class: 'unit', 'aria-hidden': 'true' }, 'reps')),
         stepBtn('plus', `${exLabel(ex.name)}, set ${n}: one more rep`, `${ex.id}:${i}:r+`, () => bump('reps', 1))),
       tick);
+    if (target) {
+      const line = h('p', { class: 'set-target', id: `tg-${ex.id}-${i}` });
+      paintTarget(line, set, target);
+      row.append(line);
+    }
     return row;
   }
 
@@ -897,7 +1180,7 @@ export function renderDay(root, date) {
       row.closest('.ex')?.querySelector('.hint')?.remove(); // the hint was about before you started
       if (when === 'today' && !session.startedAt) session.startedAt = Date.now();
       // No rest after the set that completes the workout: there's no next set to rest for (an earlier rest stops).
-      if (completesWorkout) { if (getRest()) stopRest(); } else if (when === 'today' && store.state.settings.autoStartRest !== false) startRest(restSecondsFor(ex, store.state.settings), exLabel(ex.name), typeColor(session.type));
+      if (completesWorkout) { if (getRest()) stopRest(); } else if (when === 'today' && store.state.settings.autoStartRest !== false) startRest(restSecondsFor(ex, store.state.settings), exLabel(ex.name), typeColor(session.type), nextUp(ex, i));
     }
     changed();
     tickClock();
@@ -937,11 +1220,14 @@ export function renderDay(root, date) {
   async function removeExercise(ex) {
     const idx = session.exercises.indexOf(ex);
     if (idx < 0) return;
+    const pos = warmupOf(session).pos ?? 0;
+    const above = idx < pos; // the warm-up card keeps its place among the others
     session.exercises.splice(idx, 1);
+    if (above) Object.assign(session, setWarmupPos(session, pos - 1));
     await structural();
     toast(`Removed ${exLabel(ex.name)}`, {
       timeout: 6000,
-      action: { label: 'Undo', run: () => { session.exercises.splice(idx, 0, ex); structural(); } },
+      action: { label: 'Undo', run: () => { session.exercises.splice(idx, 0, ex); if (above) Object.assign(session, setWarmupPos(session, pos)); structural(); } },
     });
   }
 
@@ -1000,6 +1286,14 @@ export function renderDay(root, date) {
       }
       const slot = card.querySelector('.pr-slot');
       if (slot) slot.replaceChildren(...(info ? [' ', icon('trophy'), h('span', { class: 'pr-tag' }, 'PR')] : []));
+      const ex = session.exercises.find((e) => e.id === card.dataset.exid);
+      if (!ex || isCardioExercise(ex)) return;
+      paintVolume(card.querySelector('.vol-line'), ex);
+      const targets = targetsFor(ex);
+      card.querySelectorAll('.set-row').forEach((row, i) => {
+        const el = row.querySelector('.set-target');
+        if (el && ex.sets[i]) paintTarget(el, ex.sets[i], targets[i]);
+      });
       card.querySelectorAll('.set-row').forEach((row, i) => {
         const btn = row.querySelector('.tick');
         const labels = info?.sets.get(i);
@@ -1025,6 +1319,21 @@ export function renderDay(root, date) {
       barEls.pr.replaceChildren(icon('trophy'), `${nPR} PR`);
       tickClock();
     }
+  }
+
+  /**
+   * "Volume +80 kg vs last time", with a Volume PR badge when this session's total beats every earlier one on the
+   * same or fewer working sets (stats.js). Shown once it's ahead of last time, or when the exercise is done.
+   */
+  function paintVolume(el, ex) {
+    if (!el) return;
+    const c = volumeCompare(store.allSessions(), session, exerciseKey(ex.name), today);
+    const show = c.delta != null && (c.isPR || c.delta > 0 || isExDone(ex));
+    el.hidden = !show;
+    if (!show) { el.replaceChildren(); return; }
+    const amount = fmtInt(shownVolume(Math.abs(c.delta)));
+    const text = Math.abs(c.delta) < 0.005 ? 'Volume same as last time' : `Volume ${c.delta > 0 ? '+' : '−'}${amount} ${wUnit()} vs last time`;
+    el.replaceChildren(...(c.isPR ? [icon('trophy'), h('span', { class: 'pr-tag vol-tag' }, 'Volume PR'), ' '] : []), h('span', { class: 'num' }, text));
   }
 
   async function deleteDay() {

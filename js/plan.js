@@ -178,3 +178,65 @@ export function weekProgress(getSession, schedule, today, weekStartsOn = 1) {
   const planned = days.filter((d) => d.state === 'done' || (isTrainingType(d.type) && d.state !== 'rest')).length;
   return { start, days, completed, planned };
 }
+
+// ---------------------------------------------------------------------------
+// Reordering a day (1.18). The order is the session's own `exercises` array, so it is saved with that day only and
+// travels in backups as it is. The warm-up card sits among them at `warmup.pos` (warmup.js) and moves the same way.
+// ---------------------------------------------------------------------------
+
+/** The id the warm-up card has in a day's order. */
+export const WARMUP_ID = 'warmup';
+
+/** A copy of `list` with the item at `from` moved to `to` (both clamped). */
+export function moveItem(list, from, to) {
+  const out = [...list];
+  if (from < 0 || from >= out.length) return out;
+  const [item] = out.splice(from, 1);
+  out.splice(Math.max(0, Math.min(to, out.length)), 0, item);
+  return out;
+}
+
+/** The day's cards in order: exercise ids, with WARMUP_ID at `warmupPos` when the warm-up shows (null = hidden). */
+export function dayOrder(exercises, warmupPos = null) {
+  const ids = exercises.map((e) => e.id);
+  if (warmupPos != null) ids.splice(Math.max(0, Math.min(warmupPos, ids.length)), 0, WARMUP_ID);
+  return ids;
+}
+
+/**
+ * A new order of card ids → { exercises (same objects, new order), warmupPos }. Ids it doesn't know are ignored and
+ * exercises it leaves out keep their place at the end, so nothing is ever dropped.
+ */
+export function applyDayOrder(exercises, order) {
+  const byId = new Map(exercises.map((e) => [e.id, e]));
+  const out = [];
+  let warmupPos = null;
+  for (const id of order) {
+    if (id === WARMUP_ID) { warmupPos = out.length; continue; }
+    const ex = byId.get(id);
+    if (ex) { out.push(ex); byId.delete(id); }
+  }
+  out.push(...byId.values());
+  return { exercises: out, warmupPos };
+}
+
+/**
+ * "Save this order to the template": the template's items that are in the day take the day's order, in the slots
+ * those items already hold; items the day doesn't have keep their places. Nothing is added or removed, and each item
+ * keeps its sets, reps, rest and step. → { items, moved: bool, missing: [names in the day, not in the template] }
+ */
+export function reorderTemplate(items, names) {
+  const key = (n) => exerciseKey(n);
+  const rank = new Map();
+  names.forEach((n, i) => { if (!rank.has(key(n))) rank.set(key(n), i); });
+  const slots = items.map((t, i) => (rank.has(key(t.name)) ? i : -1)).filter((i) => i >= 0);
+  const inDay = slots.map((i) => items[i]).sort((a, b) => rank.get(key(a.name)) - rank.get(key(b.name)));
+  const out = [...items];
+  slots.forEach((slot, k) => { out[slot] = inDay[k]; });
+  const have = new Set(items.map((t) => key(t.name)));
+  return {
+    items: out,
+    moved: out.some((t, i) => t !== items[i]),
+    missing: [...new Set(names.filter((n) => !have.has(key(n))))],
+  };
+}

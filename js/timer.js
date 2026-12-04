@@ -9,14 +9,16 @@ const KEY = 'restTimer'; // countdown (key kept from 1.3 so a running timer surv
 const WATCH_KEY = 'stopwatch';
 
 // ---------- pure state helpers (unit-tested) ----------
-// countdown: { endAt, pausedLeft (ms, or null when running), total (ms), label }
+// countdown: { endAt, pausedLeft (ms, or null when running), total (ms), label, slug, next? ("Next: set 3, 20 × 8") }
 
 export function remainingMs(state, now = Date.now()) {
   if (!state) return 0;
   return Math.max(0, state.pausedLeft ?? state.endAt - now);
 }
 
-export const startState = (seconds, label, now = Date.now(), slug = null) => ({ endAt: now + seconds * 1000, pausedLeft: null, total: seconds * 1000, label, slug });
+export const startState = (seconds, label, now = Date.now(), slug = null, next = null) => ({
+  endAt: now + seconds * 1000, pausedLeft: null, total: seconds * 1000, label, slug, ...(next ? { next: String(next).slice(0, 120) } : {}),
+});
 
 export function adjustState(state, deltaSeconds, now = Date.now()) {
   const left = Math.max(0, remainingMs(state, now) + deltaSeconds * 1000);
@@ -148,13 +150,16 @@ function setRest(next) {
   changed();
 }
 
-/** slug = the session colour key to show it in (e.g. 'green'); none → the indigo accent. */
-export function startRest(seconds, label = '', slug = null) {
+/**
+ * slug = the session colour key to show it in (e.g. 'green'); none → the indigo accent.
+ * next = what comes after the rest, shown in the bar ("Next: set 3, 20 × 8"); a suggestion only.
+ */
+export function startRest(seconds, label = '', slug = null, next = null) {
   unlockAudio();
   firedFor = null;
   lastSpoken = null;
-  setRest(startState(seconds, label, Date.now(), slug));
-  say(`Rest ${spokenTime(seconds * 1000)}${label ? ` after ${label}` : ''}`);
+  setRest(startState(seconds, label, Date.now(), slug, next));
+  say(`Rest ${spokenTime(seconds * 1000)}${label ? ` after ${label}` : ''}${next ? `. ${next}` : ''}`);
 }
 export const adjustRest = (delta) => rest && setRest(adjustState(rest, delta));
 export const pauseRest = () => rest && rest.pausedLeft == null && setRest(pauseState(rest));
@@ -219,9 +224,10 @@ function changed() {
 
 // ---------- the sticky bar shown on every screen except the Timer tab ----------
 function renderBar() {
-  if (!rest) { bar?.remove(); bar = null; document.body.classList.remove('has-rest'); return; }
+  if (!rest) { bar?.remove(); bar = null; document.body.classList.remove('has-rest', 'rest-next'); return; }
   const paused = rest.pausedLeft != null;
-  const next = h('div', { class: `rest-bar${rest.slug ? ` t-${rest.slug}` : ''}`, role: 'group', 'aria-label': 'Rest timer' },
+  const upNext = typeof rest.next === 'string' && rest.next ? rest.next : null;
+  const next = h('div', { class: `rest-bar${rest.slug ? ` t-${rest.slug}` : ''}${upNext ? ' with-next' : ''}`, role: 'group', 'aria-label': 'Rest timer' },
     h('div', { class: 'rt-progress', 'aria-hidden': 'true' }),
     h('a', { class: 'rt-main', href: '#/timer', 'aria-label': 'Open the timer' },
       icon(paused ? 'pause' : 'timer', 'rt-ic'),
@@ -229,10 +235,13 @@ function renderBar() {
       h('span', { class: 'rt-time num' }, formatClock(remainingMs(rest)))),
     h('div', { class: 'rt-actions' },
       h('button', { class: 'rt-btn', 'aria-label': 'Add 15 seconds', onclick: () => adjustRest(15) }, '+15'),
-      h('button', { class: 'rt-btn skip', 'aria-label': 'Skip rest', onclick: stopRest }, icon('skip'), 'Skip')));
+      h('button', { class: 'rt-btn skip', 'aria-label': 'Skip rest', onclick: stopRest }, icon('skip'), 'Skip')),
+    // What's next gets its own full-width line, so the target is never cut off on a narrow phone.
+    upNext ? h('p', { class: 'rt-next num' }, upNext) : null);
   if (bar) bar.replaceWith(next); else document.body.append(next);
   bar = next;
   document.body.classList.add('has-rest');
+  document.body.classList.toggle('rest-next', !!upNext);
 }
 
 function paintBar() {

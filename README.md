@@ -20,7 +20,10 @@ No accounts, no backend: everything is stored on the device (IndexedDB).
 - **Day screen.** Built for logging a set in two taps.
   - **Sticky session bar:** the type chip (tap to change), "6/9 sets", the time since the first tick, and a treadmill-minutes field.
   - **Header block** in the session colour: back, session name (tap to change), date, ⋯ menu, a big "6 of 21 sets" with a progress bar, the elapsed time and treadmill minutes. A slim bar in the same colour slides in once you scroll past it.
-  - **Warm-up:** on today's workout, a Warm-up card comes before the first exercise (see Warm-up (1.17) below).
+  - **Warm-up:** on today's workout, a Warm-up card comes before the first exercise, with its start and end time and length (see Warm-up (1.17) and 1.18 below).
+  - **Order:** every card (exercises, cardio and the warm-up) has a grip to drag it, and Move up / Move down in its ⋯ menu, on planned, live and logged days. That day only, unless you pick "Save this order to the template".
+  - **Next-set targets:** on today's workout each working set shows "Target 20 × 8" from the same set last time, then "Target hit" once met. The rest bar shows "Next: set 3, 20 × 8".
+  - **Volume line:** "Volume +80 kg vs last time" on an exercise, with a **Volume PR** badge when it beats every earlier session on no more sets.
   - **Exercise cards:** an icon tile tinted with the session colour, the name, "3 sets, 6 to 10 reps", a "1/3" counter and a collapse chevron.
   - **Set rows:** `1 [−] 40 kg [+] [−] 8 reps [+] ○` as a rounded pill. An open set has an outlined circle. A ticked set gets the session tint and a filled check that pops.
   - **Ticking:** a set with an empty weight or reps can't be ticked. The row shakes and a toast says what's missing. Ticking gives a light haptic where supported.
@@ -32,7 +35,8 @@ No accounts, no backend: everything is stored on the device (IndexedDB).
 - **Exercise library and picker.** 876 exercises from [free-exercise-db](https://github.com/yuhonas/free-exercise-db) (public domain), bundled as a trimmed `data/exercises.json` (no images) and cached for offline use.
   - **Finding exercises:** a search box, plus muscle and equipment filter chips (they scroll sideways). Favourites (☆) come first, then your 10 most recent, then everything A–Z, drawn 40 rows at a time with "Show more".
   - **Your own names:** a library entry you already log under your own name says "You log it as DB Chest Press". Picking it adds your name, so history stays on one exercise.
-  - **Create custom exercise:** name, main muscle, optional second muscle, equipment.
+  - **Create custom exercise:** name, main muscle, optional second muscle, equipment. When a search finds nothing, "Create custom exercise 'X'" appears right there, named from the search, with a muscle to pick.
+  - **Search** (1.18) understands gym words and typos: supinated = underhand = reverse grip, pronated = overhand, DB, BB, EZ, smith, cable and machine (equipment counts too), words in any order, plurals, "pull up" = "pullups", and a typo or two in longer words. A short supplement adds 21 common exercises the dataset lacks (Bulgarian split squat, Pendlay row, underhand cable row, cable lateral raise…), with their muscles (`js/supplement.js`).
   - **One-time question:** exercises the library doesn't recognise are asked about once ("Which muscle does this train?"), on the calendar and the Body map.
   - **Finish workout:** opens a summary sheet with duration, volume, sets, PRs, treadmill minutes and notes. Confirming marks the day complete ("Workout finished").
   - **⋯ menu:** previous/next day, change type, add missing template exercises, copy from the last session of the type, **Copy to another date**, **Keep screen awake**, and clear the day.
@@ -98,7 +102,7 @@ npm test              # unit tests (node:test, no dependencies); date tests also
 npm run test:browser  # end-to-end at 360 px in headless Chrome, once in light and once in dark (CHROME=/path/to/chrome)
 ```
 
-- **Unit tests** cover dates, the model and its migrations (including v3 → v4 and every older backup format), stats and PRs, plan logic, copying a workout, the consistency definitions (a session moved within the week, a session moved into the next week, Break days, extras, rest days, a schedule change mid-history, the first-week baseline, a week with nothing planned, the running week, thin data, streaks and month figures), the timer and stopwatch, hints, records rows, weekly review, sets per muscle, CSV, body trends, and the warm-up (its checklist, its state, the lock, and that it changes no count or record).
+- **Unit tests** cover dates, the model and its migrations (including v3 → v4 and every older backup format), stats and PRs, plan logic, copying a workout, the consistency definitions (a session moved within the week, a session moved into the next week, Break days, extras, rest days, a schedule change mid-history, the first-week baseline, a week with nothing planned, the running week, thin data, streaks and month figures), the timer and stopwatch, hints, records rows, weekly review, sets per muscle, CSV, body trends, and the warm-up (its checklist, its state, the lock, and that it changes no count or record). `tests/round6.test.js` (1.18) covers warm-up times and total time, reordering and saving the order to a template, search synonyms, typos and the supplement, Volume PRs (including set 1 unchanged at 20 × 10 with sets 2 and 3 going from 6 to 7 reps: a Volume PR and no set-level PR) and next-set targets.
 - **The browser test** pins the clock to Fri 20 Nov 2026 and imports a v3 backup. It then checks:
   - the nav restructure;
   - plate states;
@@ -107,6 +111,7 @@ npm run test:browser  # end-to-end at 360 px in headless Chrome, once in light a
   - the shared timer across the bar and the Timer tab, and the stopwatch;
   - the finish sheet and copy to another date;
   - the warm-up: first card on today, the lock and its hint, Start and the timer, a refresh mid-workout, tick and untick (logged sets kept, no figure changes), the backup, past and planned days, and the layout at 320, 360 and 412 px;
+  - 1.18: warm-up times (set by Start and tick, typed after the fact, the total time), a cardio-only day, moving cards by menu, keyboard and drag (kept after a refresh and in a backup), saving the order to the template, targets and "Target hit", the rest bar's "Next", the Volume PR badge, line, Records and chart, and search with the inline create, at 320, 360 and 412 px;
   - progress, records and body;
   - an offline reload with fonts;
   - a seeded history with hand-worked figures: the Consistency headline, counts, streaks and every heatmap cell must match it;
@@ -270,8 +275,10 @@ js/muscles.js         The 14 muscle groups and the one mapping from library (and
 js/library.js         Loads data/exercises.json; name matching, aliases, the exercise catalog and its v4 → v5 build
 js/volume.js          Body-map maths: weighted sets per group, windows, targets, status, planned vs done
 data/exercises.json   free-exercise-db, trimmed (id, name, muscles, equipment, level, category), precached
-js/progression.js     Overload hint rules (+ the reason shown with each)
-js/warmup.js          Warm-up checklist from today's lifts, its state on the session, the "require warm-up" lock
+js/progression.js     Overload hint rules (+ the reason shown with each) and next-set targets
+js/warmup.js          Warm-up checklist from today's lifts, its state and times on the session, total time, the "require warm-up" lock
+js/search.js          Exercise search: synonyms, short forms, typos, words in any order
+js/supplement.js      Common gym exercises the library lacks, in the library's format
 js/timer.js           Shared rest countdown + stopwatch (timestamp-based), Web Audio beep, sticky bar
 js/wakelock.js        Screen Wake Lock with re-acquire on visibility change
 js/csv.js             One-row-per-set CSV export (formula-safe)
@@ -300,7 +307,8 @@ Routes: `#/cal/2026-11`, `#/day/2026-11-20`, `#/plan`, `#/timer`, `#/progress[/<
 - **Session exercise:** `{ id, name, target: { sets, repsMin, repsMax } | null, weightStep, restSeconds, hintDismissed, note, sets }`.
 - **Set:** `{ weight, reps, done, type: 'warmup' | 'working' | 'failure' }`.
 - **`startedAt` / `finishedAt`:** epoch ms of the first tick or the warm-up's Start (today only) and of "Finish workout"; `null` when unknown.
-- **`warmup`** (1.17, optional): `{ done, startedAt }`. Absent until you touch the day's warm-up, so older records and backups need no migration.
+- **`warmup`** (1.17, optional): `{ done, startedAt }`, plus in 1.18 `endedAt` (ms), `manual: true` (times typed in) and `pos` (exercises above the card), each written only when set. Absent until you touch the day's warm-up, so older records and backups need no migration.
+- **Order:** the order of `exercises` is the day's order (1.18 lets you change it); a template's list order is its order.
 - **`skipReasons`:** `{ 'YYYY-MM-DD': 'Busy' | 'Travel' | 'Tired' | 'Sick' | 'Other' }`. Optional; only used for days that turn out to be skipped. A logged rest day is a session with `type: 'Break'`.
 - **Exercise catalog:** one record per name you log; the name itself is never changed. `libId` links it to the library, and `primary`/`secondary` are display groups. `needsMuscle` marks the one-time question.
 - **`settings`:**
@@ -351,12 +359,20 @@ Backup file: `{ app, schemaVersion: 9, appVersion, exportedAt, units: 'kg' (stor
 - **Tested:** `npm run test:update` bumps the version on a test server and checks the banner, Dismiss, the reload and that every record survives.
 
 ### Warm-up (1.17)
-- **Where:** the first card on **today's** workout, before any exercise. It isn't shown on past or planned days, rest days, or a day with only cardio.
+- **Where:** the first card on **today's** workout, before any exercise. It isn't shown on planned days or rest days (1.18: it now also shows on cardio-only days, and on an earlier day whose warm-up was used).
 - **Content:** a checklist built on the phone from today's exercises, so it works offline: 5 min light cardio, dynamic mobility for the joints that today's lifts work (from each exercise's main muscles in the library), and ramp-up sets of the first lift at 40% × 8 and 60% × 5 of its working weight, rounded to its plate step. With no weight yet (or bodyweight), it says "1–2 light sets" instead.
 - **Start and tick:** **Start** starts the workout timer, so the elapsed time and "Workout finished in …" include the warm-up. Ticking the checkbox marks it done (and starts the timer if Start wasn't tapped), folds the card away and scrolls to the first exercise. Unticking is always allowed and never removes a logged set.
 - **Not a set:** it never goes into the exercise list, so set counts ("21 of 21"), volume, Records, est. 1RM, the Body map, Consistency and stats don't change. It isn't a separate session either, and it isn't in the CSV.
 - **Require warm-up before logging** (Settings → Workout, off by default): today's set controls stay visible but off, with "Finish warm-up first", until the warm-up is ticked. Past days and planned days are never locked. Neither is a workout that already has ticked sets and never had a warm-up (an imported one, or one logged before you switched the setting on).
 - **Stored** on that day's session record as `warmup` (see Data model), so it survives a refresh, an app update and a JSON backup and import. The next day has its own workout, so it starts fresh. The data format stays v12: the field is optional.
+
+### Warm-up times, reorder, search, Volume PRs, targets (1.18, data format still v12)
+- **Why the warm-up didn't show (1.17):** the live site never got 1.17.0: its deploy failed in CI (headless Chrome took longer than the browser tests' 15 s to start), so phones stayed on 1.16. The CI browser tests now wait 45 s and print Chrome's own error. In 1.17 the card was also hidden on today's cardio-only days and on a workout with no exercises yet; it now shows on every training day today, with a cardio version of the checklist (easy pace, hips/knees/ankles, build up gradually) when there are no lifts.
+- **Warm-up times:** Start sets the start time, ticking sets the end; both show as hh:mm with the length ("12 min"). Tap either (or ⋯ → Edit start and end times) to type them, also after the fact; an end time marks it done. The workout's total runs from the warm-up start (typed times win) to Finish, warm-up included. An earlier day keeps its card once its warm-up was used, so the times stay editable there; ticking on an earlier day never stamps today's clock on it.
+- **Reorder:** drag a card by its grip (the page scrolls near the edges), or focus the grip and press ↑/↓, or ⋯ → Move up / Move down. It changes that day only and is saved in the workout record, so it survives a refresh and a backup. The warm-up and cardio cards move the same way. "Save this order to the [type] template" reorders the template's own items into the day's order (in the slots they already hold); nothing is added or removed, and exercises not in the template are named in the toast. The warm-up's place isn't part of a template: each new day starts with it first.
+- **Volume PR:** an exercise's total volume in a session (weight × reps over ticked working sets; warm-up sets and cardio never count) beats every earlier session of it, on the same or fewer working sets than the record session. It has its own outlined "Volume PR" badge, beside the existing set-level PRs (unchanged, and still what the "N PR" count shows). The card says "Volume +40 kg vs last time" once it's ahead (or when the exercise is done). Records show the best volume; the Progress chart marks Volume PRs on the Volume metric and in the history list.
+- **Next-set targets:** each working set is compared with the same set last time (extra sets use the last one), using the overload rules below: all sets at the top of the range → + step at the bottom of the range; most sets short → − step; otherwise one more rep, up to the top. After you tick a set short of its target, the next one keeps that weight and aims for at least those reps. Ticked sets show "Target hit" or "Target was …". They're suggestions only and never change what you type.
+- **Data:** no new data format or migration. Every new field is optional and only written when it has a value.
 
 ### Cardio in templates (1.16, data format v12)
 - **Templates:** a session type's template (Planner → Templates) can hold cardio exercises from the same Cardio group, anywhere in the order: Treadmill first as a warm-up, or last. Each has an optional **default time**, and no sets, reps, rest or muscle. The Cardio type has a template too (Treadmill to start), and saved splits keep cardio items with the rest of their templates.

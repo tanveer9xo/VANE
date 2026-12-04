@@ -104,10 +104,10 @@ test('ticking without Start starts both clocks; unticking stops neither and keep
   s.exercises[0].sets[0].done = true;
   const sets = structuredClone(s.exercises);
   Object.assign(s, setWarmupDone(s, true, 2000));
-  assert.deepEqual(s.warmup, { done: true, startedAt: 2000 });
+  assert.deepEqual(s.warmup, { done: true, startedAt: 2000, endedAt: 2000 }, '1.18: ticking sets the end time');
   assert.equal(s.startedAt, 2000);
   Object.assign(s, setWarmupDone(s, false, 8000));
-  assert.deepEqual(s.warmup, { done: false, startedAt: 2000 });
+  assert.deepEqual(s.warmup, { done: false, startedAt: 2000 }, 'unticking clears the end time');
   assert.equal(s.startedAt, 2000);
   assert.deepEqual(s.exercises, sets, 'logged sets untouched');
   // Unticking an untouched warm-up starts nothing.
@@ -117,12 +117,17 @@ test('ticking without Start starts both clocks; unticking stops neither and keep
   assert.equal(u.warmup.startedAt, null);
 });
 
-test('shown on today’s live workout only: not past, future, rest days or cardio-only days', () => {
+test('shown on every training day today (1.18: cardio-only and empty too); not future or rest days; past only once used', () => {
   assert.equal(showsWarmup(day(), 'today'), true);
-  assert.equal(showsWarmup(day(), 'past'), false);
+  assert.equal(showsWarmup(day(), 'past'), false, 'an earlier day without a warm-up');
+  assert.equal(showsWarmup(day({ warmup: { done: true, startedAt: 5 } }), 'past'), true, 'an earlier day whose warm-up was used: times stay visible');
+  assert.equal(showsWarmup(day({ warmup: { done: false, startedAt: null, pos: 2 } }), 'past'), false, 'moved but never used');
   assert.equal(showsWarmup(day(), 'future'), false);
+  assert.equal(showsWarmup(day({ warmup: { done: true, startedAt: 5 } }), 'future'), false);
   assert.equal(showsWarmup(day({ type: 'Break', exercises: [] }), 'today'), false);
-  assert.equal(showsWarmup(day({ exercises: [{ kind: 'cardio', name: 'Treadmill', sets: [], cardio: {} }] }), 'today'), false);
+  assert.equal(showsWarmup(day({ exercises: [{ kind: 'cardio', name: 'Treadmill', sets: [], cardio: {} }] }), 'today'), true, 'cardio-only day');
+  assert.equal(showsWarmup(day({ exercises: [] }), 'today'), true, 'no exercises yet');
+  assert.equal(showsWarmup(day({ type: null }), 'today'), true, 'no session type');
   assert.equal(showsWarmup(null, 'today'), false);
 });
 

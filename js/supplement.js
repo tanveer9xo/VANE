@@ -1,0 +1,41 @@
+// Common gym exercises the bundled library (free-exercise-db, 876 entries) doesn't have, in its own format so they
+// search, filter and count for the body map like any library entry. Ids start with "vane_" so they never clash with
+// the dataset's. Added in 1.18; tests in tests/round6.test.js check none duplicates a dataset name.
+// Muscles use the dataset's names (muscles.js DATASET_TO_GROUP).
+const E = (name, primaryMuscles, secondaryMuscles, equipment) => ({
+  id: `vane_${name.replace(/[^A-Za-z0-9]+/g, '_')}`, name, primaryMuscles, secondaryMuscles, equipment, level: 'intermediate', category: 'strength',
+});
+
+export const SUPPLEMENT = [
+  // Rows: underhand (supinated) and supported versions the dataset lacks
+  E('Underhand Seated Cable Row', ['middle back'], ['lats', 'biceps'], 'cable'),
+  E('Underhand Dumbbell Row', ['middle back'], ['lats', 'biceps'], 'dumbbell'),
+  E('Chest-Supported Dumbbell Row', ['middle back'], ['lats', 'biceps', 'shoulders'], 'dumbbell'),
+  E('Chest-Supported Machine Row', ['middle back'], ['lats', 'biceps'], 'machine'),
+  E('Pendlay Row', ['middle back'], ['lats', 'lower back', 'biceps'], 'barbell'),
+  E('Seal Row', ['middle back'], ['lats', 'biceps'], 'barbell'),
+  E('Straight-Arm Cable Pulldown', ['lats'], ['triceps'], 'cable'),
+  // Legs
+  E('Bulgarian Split Squat', ['quadriceps'], ['glutes', 'hamstrings'], 'dumbbell'),
+  E('Pendulum Squat', ['quadriceps'], ['glutes'], 'machine'),
+  E('Belt Squat', ['quadriceps'], ['glutes', 'adductors'], 'machine'),
+  E('Hip Abduction Machine', ['abductors'], ['glutes'], 'machine'),
+  E('Hip Adduction Machine', ['adductors'], [], 'machine'),
+  E('Nordic Hamstring Curl', ['hamstrings'], ['calves'], 'body only'),
+  // Shoulders, chest, arms
+  E('Cable Lateral Raise', ['shoulders'], [], 'cable'),
+  E('Machine Lateral Raise', ['shoulders'], [], 'machine'),
+  E('Landmine Press', ['shoulders'], ['chest', 'triceps'], 'barbell'),
+  E('Assisted Dip Machine', ['triceps'], ['chest', 'shoulders'], 'machine'),
+  E('Assisted Pull-Up Machine', ['lats'], ['biceps', 'middle back'], 'machine'),
+  E('Bayesian Cable Curl', ['biceps'], ['forearms'], 'cable'),
+  // Core
+  E('Ab Wheel Rollout', ['abdominals'], ['lower back', 'shoulders'], 'other'),
+  E('Cable Woodchop', ['abdominals'], ['shoulders'], 'cable'),
+];
+
+/** The library plus the supplement entries whose names it doesn't already have (compared by `norm`). */
+export function withSupplement(library, norm = (n) => n.toLowerCase()) {
+  const have = new Set((library ?? []).map((e) => norm(e.name)));
+  return [...(library ?? []), ...SUPPLEMENT.filter((e) => !have.has(norm(e.name)))];
+}
