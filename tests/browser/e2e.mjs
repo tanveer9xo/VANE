@@ -1026,7 +1026,7 @@ await click('.set-row:nth-child(2) .tick');
 await sleep(300);
 check(await waitToast(/^Nice, workout finished\.$/, 1500) && (await sessionOf('2026-11-19')).finishedAt > 0, 'ticking the last set finishes the workout: "Nice, workout finished."');
 await sleep(400);
-await click('.ex-toggle');
+await click('[data-exid] .ex-toggle');
 await sleep(200);
 await click('.set-row:nth-child(2) .tick');
 await sleep(300);
@@ -1395,7 +1395,7 @@ await sleep(150);
 await shot('41-calendar-bro');
 await go('#/day/2026-11-23');
 check((await text('.hero-type')) === 'Chest + Triceps' && (await ev(`document.querySelectorAll('.ex').length`)) >= 5 && (await ev(`document.querySelector('.day-view').className.includes('t-${bro.find((t) => t.name === 'Chest + Triceps').color}')`)), 'a planned Chest + Triceps day opens with its template, in its colour');
-check((await ev(`[...document.querySelectorAll('.ex-name')].map(e=>e.textContent)`)).includes('Bench Press') && (await ev(`document.querySelector('.ex-name').title`)) === 'Barbell Bench Press - Medium Grip', 'short exercise names on the Day screen (full name kept as a tooltip)');
+check((await ev(`[...document.querySelectorAll('.ex-name')].map(e=>e.textContent)`)).includes('Bench Press') && (await ev(`document.querySelector('[data-exid] .ex-name').title`)) === 'Barbell Bench Press - Medium Grip', 'short exercise names on the Day screen (full name kept as a tooltip)');
 await shot('42-day-bro');
 await click('.add-row');
 await sleep(400);
@@ -1877,12 +1877,12 @@ await ev(`Promise.all([import('./js/store.js'), import('./js/model.js')]).then(a
   s.exercises = [model.newExercise('Squat', [{ weight: 100, reps: 5 }])];
   await m.addSession(s); return true; })`);
 await go('#/day/2026-11-19');
-check(!(await exists('.warmup')) && (await lockHints()).length === 0 && J(await ticksOff()) === J([false]), 'past day: no warm-up card and nothing locked');
+check((await exists('.warmup')) && (await lockHints()).length === 0 && J(await ticksOff()) === J([false]), 'past day: the warm-up card shows (1.18.1), nothing locked');
 await ev(`import('./js/store.js').then((m) => m.deleteSession('2026-11-19'))`);
 const futureDay = await ev(`Promise.all([import('./js/store.js'), import('./js/plan.js'), import('./js/dates.js'), import('./js/types.js')]).then(([m, p, d, t]) => {
   for (let i = 1; i < 30; i++) { const date = d.addDays(${J(TODAY)}, i); if (t.typeById(p.scheduledFor(date, m.state.schedule))?.kind === 'lift' && !m.getSession(date)) return date; } return null; })`);
 await go(`#/day/${futureDay}`);
-check(!!futureDay && !(await exists('.warmup')) && (await lockHints()).length === 0 && (await sessionOf(futureDay)) === null, `planned day (${futureDay}): no warm-up card, nothing locked, nothing saved`);
+check(!!futureDay && (await exists('.warmup')) && (await lockHints()).length === 0 && (await sessionOf(futureDay)) === null, `planned day (${futureDay}): the warm-up card shows (1.18.1), nothing locked, nothing saved by looking`);
 
 // A workout logged without the warm-up (as an import would bring it) is never locked.
 await ev(`import('./js/store.js').then(async (m) => { const s = m.getSession(${J(TODAY)}); delete s.warmup; s.startedAt = null; await m.saveNow(s); return true; })`);
@@ -1955,7 +1955,7 @@ check((await cards()) === 'warmup', 'a workout with no exercises yet: the warm-u
 await r6Day();
 await openToday();
 check((await cards()) === 'warmup,cu,sq,tm', `order: warm-up, then the workout’s own order (${await cards()})`);
-check((await text('[data-fkey="warmup:start"] strong')) === '–:–' && (await text('[data-fkey="warmup:end"] strong')) === '–:–' && (await text('.wt-dur')) === 'Not started', 'before Start: no times yet');
+check(!(await exists('.warmup-times')) && (await text('.warmup-start')).trim() === 'Start warm-up', 'before Start: only “Start warm-up” (no times, no End)');
 await click('.warmup-start');
 await sleep(400);
 const w1 = await wu();
@@ -2094,12 +2094,14 @@ await shot('67-day-reordered');
 const tmplBefore = await store(`m.state.templates`);
 await go(`#/day/${futureDay}`);
 const fType = await ev(`document.querySelector('.hero-type').textContent`);
-const plannedCards = (await cards()).split(',');
+// 1.18.1: the warm-up card shows on planned days too (first); move the exercises below it.
+const plannedAll = (await cards()).split(',');
+const plannedCards = plannedAll.filter((c) => c !== 'warmup');
 await click(`[data-fkey="${plannedCards[1]}:more"]`);
 await sheetBtn('[data-move="up"]');
 const fSaved = await sessionOf(futureDay);
 const fNames = fSaved?.exercises.map((e) => e.name) ?? [];
-check(!!fSaved && (await cards()) === [plannedCards[1], plannedCards[0], ...plannedCards.slice(2)].join(), `planned day (${futureDay}): Move up works, and saves that day (${fNames.slice(0, 3).join(', ')})`);
+check(!!fSaved && plannedAll[0] === 'warmup' && (await cards()) === ['warmup', plannedCards[1], plannedCards[0], ...plannedCards.slice(2)].join(), `planned day (${futureDay}): Move up works, and saves that day (${fNames.slice(0, 3).join(', ')})`);
 check(J(await store(`m.state.templates`)) === J(tmplBefore), 'the template is unchanged until you ask');
 await click(`[data-fkey="${plannedCards[0]}:more"]`);
 await sheetBtn('[data-move="template"]');
@@ -2116,8 +2118,9 @@ await ev(`Promise.all([import('./js/store.js'), import('./js/model.js')]).then(a
   await m.addSession(s); return true; })`);
 await go(`#/day/${LOGGED}`);
 const loggedBefore = (await sessionOf(LOGGED)).exercises.map((e) => e.name);
-const lc = (await cards()).split(',');
-check(!lc.includes('warmup'), 'a logged day without a warm-up has no warm-up card');
+const lcAll = (await cards()).split(',');
+const lc = lcAll.filter((c) => c !== 'warmup');
+check(lcAll[0] === 'warmup', 'a logged day shows the warm-up card too (1.18.1), first');
 await click(`[data-fkey="${lc[1]}:more"]`);
 await sheetBtn('[data-move="up"]');
 const loggedAfter = (await sessionOf(LOGGED)).exercises.map((e) => e.name);
@@ -2178,6 +2181,135 @@ for (const width of [320, 360, 412]) {
 }
 await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
 await ev(`Promise.all([import('./js/store.js'), import('./js/timer.js')]).then(async ([m, t]) => { t.stopRest(); for (const d of [${J(R6.older)}, ${J(R6.prev)}, ${J(TODAY)}]) if (m.getSession(d)) await m.deleteSession(d); return true; })`);
+
+// ---------------- 1.18.1: one Start button, the tick ends it, the workout clock keeps running ----------------
+const wuState = () => ev(`document.querySelector('.warmup')?.dataset.state ?? null`);
+const heroSecs = () => ev(`(()=>{const c=document.querySelector('.hero-clock'); if(!c||c.hidden) return null; const t=c.querySelector('.num').textContent.split(':').map(Number); return t.length===3?t[0]*3600+t[1]*60+t[2]:t[0]*60+t[1];})()`);
+const seedWu = (date, kind = 'lift') => ev(`Promise.all([import('./js/store.js'), import('./js/model.js'), import('./js/timer.js'), import('./js/cardio.js')]).then(async ([m, model, t, c]) => {
+  t.stopRest();
+  if (m.getSession(${J(date)})) await m.deleteSession(${J(date)});
+  const s = model.newSession(${J(date)}, m.state.settings, ${J(kind)} === 'rest' ? 'Break' : ${J(kind)} === 'cardio-untyped' ? null : 'Upper');
+  s.exercises = ${J(kind)} === 'rest' ? [] : ${J(kind)} === 'cardio-untyped' ? [c.newCardioExercise('Walking', 'wk', 20)]
+    : [{ ...model.newExercise('Preacher Curl', [{ weight: 20, reps: 8 }, { weight: 20, reps: 8 }]), id: 'pc' }];
+  await m.addSession(s); return true; })`);
+const addMin = (hm, d) => { const t = hm.split(':').map(Number).reduce((a, b) => a * 60 + b) + d; return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
+const nowHM = () => ev(`import('./js/warmup.js').then(w => w.hhmm(Date.now()))`);
+const fitCheck = async (label) => {
+  const over = await overflowing();
+  const small = await ev(`[...document.querySelectorAll('.warmup button')].filter(b => b.offsetParent && b.getBoundingClientRect().height < 44).map(b => b.className)`);
+  check((await ev(`document.documentElement.scrollWidth <= innerWidth`)) && over.length === 0 && small.length === 0,
+    `${label}: nothing spills, warm-up controls ≥ 44 px${over.length ? ` (${J(over)})` : ''}${small.length ? ` (small: ${J(small)})` : ''}`);
+};
+const PAST = '2026-11-19';
+for (const width of [320, 360, 412]) {
+  await send('Emulation.setDeviceMetricsOverride', { width, height: 780, deviceScaleFactor: 2, mobile: true });
+  const W = `${width} px`;
+  // Today, not started: one Start button and the tick. No End, no Skip, no clock yet.
+  await seedWu(TODAY);
+  await openToday();
+  check((await wuState()) === 'idle' && (await text('.warmup-start')).trim() === 'Start warm-up' && !(await exists('.warmup-times'))
+    && !(await ev(`[...document.querySelectorAll('.warmup button')].some(b => /\b(End|Skip)\b/.test(b.textContent))`)) && (await heroSecs()) === null,
+  `${W} not started: “Start warm-up” and the tick only; no End or Skip; no workout clock`);
+  await fitCheck(`${W} not started`);
+  await shot(`69-warmup-idle-${width}`);
+  // Start: warm-up start time, the workout clock appears, the card counts up.
+  await click('.warmup-start');
+  await sleep(1300);
+  const sR = await sessionOf(TODAY);
+  const live1 = await text('.wt-live');
+  check((await wuState()) === 'running' && sR.warmup.startedAt > 0 && sR.startedAt === sR.warmup.startedAt && (await heroSecs()) >= 1 && /^Running \d+:\d\d$/.test(live1),
+    `${W} Start: start time recorded, the header clock appears, the card shows the live time (${live1})`);
+  await sleep(1100);
+  check((await text('.wt-live')) !== live1, `${W} the warm-up time counts up live (${await text('.wt-live')})`);
+  await fitCheck(`${W} running`);
+  await shot(`70-warmup-running-${width}`);
+  // The tick ends it: end time, length, scroll to the first exercise. The workout clock keeps running.
+  const clockAtEnd = await heroSecs();
+  await click('.warmup-tick');
+  await sleep(900);
+  const sE = await sessionOf(TODAY);
+  check((await wuState()) === 'ended' && sE.warmup.endedAt >= sE.warmup.startedAt && sE.startedAt === sR.startedAt && sE.finishedAt === null && /^Done, /.test(await text('.warmup .ex-sub')),
+    `${W} the tick ends the warm-up: end time and length (${await text('.warmup .ex-sub')}); the workout clock is not reset or stopped`);
+  check(await ev(`(()=>{const r=document.querySelector('[data-exid="pc"]').getBoundingClientRect(); return r.top >= -1 && r.top < 140})()`), `${W} and scrolls to the first exercise`);
+  await sleep(1200);
+  check((await heroSecs()) > clockAtEnd, `${W} the workout clock keeps running after the warm-up (${clockAtEnd} s → ${await heroSecs()} s)`);
+  await ev('scrollTo(0, 0); true');
+  await click('[data-fkey="warmup:toggle"]');
+  await sleep(300);
+  check((await text('[data-fkey="warmup:end"] strong')) === (await ev(`import('./js/warmup.js').then(w => w.hhmm(${sE.warmup.endedAt}))`)) && /min$/.test(await text('.wt-dur')), `${W} ended: Start, End and the length, each time tappable`);
+  await fitCheck(`${W} ended`);
+  await shot(`71-warmup-ended-${width}`);
+  // A tick without Start opens the editor (End = now, Start = 5 minutes earlier), never Start = End = now.
+  await seedWu(TODAY);
+  await openToday();
+  const hmNow = await nowHM();
+  await click('.warmup-tick');
+  await sleep(400);
+  const ed = await ev(`[document.querySelector('#wu-start')?.value, document.querySelector('#wu-end')?.value]`);
+  check(ed[1] === hmNow && ed[0] === addMin(hmNow, -5) && (await wuState()) === 'idle', `${W} a tick without Start opens the times editor: Start ${ed[0]}, End ${ed[1]} (nothing saved yet)`);
+  await shot(`72-warmup-editor-${width}`);
+  await click('dialog.sheet button[type=submit]');
+  await sleep(800);
+  const sF = await sessionOf(TODAY);
+  check((await wuState()) === 'ended' && sF.warmup.endedAt - sF.warmup.startedAt === 5 * 60000 && sF.startedAt === sF.warmup.startedAt && (await heroSecs()) >= 300,
+    `${W} saved: ended, 5 min, and the total starts at the warm-up start (${await heroSecs()} s)`);
+  // Editing an earlier start moves the workout start and total earlier.
+  const total1 = await heroSecs();
+  await ev('scrollTo(0, 0); true');
+  await click('[data-fkey="warmup:toggle"]');
+  await sleep(300);
+  await click('[data-fkey="warmup:start"]');
+  await sleep(300);
+  await setValue('#wu-start', addMin(ed[0], -10));
+  await click('dialog.sheet button[type=submit]');
+  await sleep(800);
+  const total2 = await heroSecs();
+  check(total2 - total1 >= 595 && total2 - total1 <= 610 && (await sessionOf(TODAY)).startedAt === (await wu()).startedAt, `${W} an earlier start moves the total 10 min earlier (${total1} s → ${total2} s)`);
+  // An earlier day: “Add warm-up times” and the tick both open the editor for that date (07:00, 07:05 by default).
+  await seedWu(PAST);
+  await go(`#/day/${PAST}`);
+  check((await wuState()) === 'idle' && (await text('.warmup-start')).trim() === 'Add warm-up times', `${W} past day: the card shows, its button opens the times editor`);
+  await click('.warmup-tick');
+  await sleep(400);
+  check(J(await ev(`[document.querySelector('#wu-start')?.value, document.querySelector('#wu-end')?.value]`)) === J(['07:00', '07:05']), `${W} past day: the tick opens the editor too (07:00–07:05)`);
+  await click('dialog.sheet button[type=submit]');
+  await sleep(800);
+  check((await wuState()) === 'ended' && (await text('.warmup .ex-sub')) === 'Done, 5 min' && (await heroSecs()) === null, `${W} past day: saved with its length; no live clock there`);
+  await ev('scrollTo(0, 0); true');
+  await click('[data-fkey="warmup:toggle"]');
+  await sleep(300);
+  await shot(`73-warmup-past-${width}`);
+  // A planned day: the same editor for its date; nothing is saved by just looking.
+  await go(`#/day/${futureDay}`);
+  check((await wuState()) === 'idle' && (await sessionOf(futureDay)) === null, `${W} planned day (${futureDay}): the card shows; viewing saves nothing`);
+  await click('.warmup-start');
+  await sleep(400);
+  check(J(await ev(`[document.querySelector('#wu-start')?.value, document.querySelector('#wu-end')?.value]`)) === J(['07:00', '07:05']), `${W} planned day: Start opens the editor for that date`);
+  await click('dialog.sheet button[type=submit]');
+  await sleep(800);
+  check((await wuState()) === 'ended' && (await sessionOf(futureDay))?.warmup?.done === true && (await heroSecs()) === null && (await lockHints()).length === 0, `${W} planned day: saved (no clock, nothing locked)`);
+  await shot(`74-warmup-future-${width}`);
+  await ev(`import('./js/store.js').then(async (m) => { await m.deleteSession(${J(futureDay)}); await m.deleteSession(${J(PAST)}); return true; })`);
+}
+// Rest days: a logged rest day has no warm-up; a day with only cardio and no type has one.
+await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+await seedWu(PAST, 'rest');
+await go(`#/day/${PAST}`);
+check(!(await exists('.warmup')), 'a rest day with nothing on it: no warm-up card');
+await seedWu(PAST, 'cardio-untyped');
+await go('#/'); // same hash again wouldn't re-render the day
+await go(`#/day/${PAST}`);
+check(await exists('.warmup'), 'a day with only cardio: the warm-up card shows');
+// Not a set: the counts and the stored workout stay as they were.
+await seedWu(TODAY);
+await openToday();
+const plainCount = await text('.hero-count');
+await click('.warmup-start');
+await sleep(300);
+await click('.warmup-tick');
+await sleep(700);
+check((await text('.hero-count')) === plainCount && (await sessionOf(TODAY)).exercises.length === 1, `the warm-up is still not a set (${await text('.hero-count')})`);
+await ev(`import('./js/store.js').then(async (m) => { for (const d of [${J(PAST)}, ${J(TODAY)}]) if (m.getSession(d)) await m.deleteSession(d); return true; })`);
 
 check(externalRequests.length === 0, `no network calls outside the app${externalRequests.length ? `: ${externalRequests.slice(0, 3).join(', ')}` : ''}`);
 

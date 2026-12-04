@@ -135,7 +135,7 @@ check(await importFile('evil.json', evil), 'the malicious backup is accepted (as
 for (const h of ['#/', '#/cal/2026-11', '#/day/2026-11-18', '#/plan', '#/progress', '#/progress/~records', '#/progress/~body', '#/progress/~consistency', '#/settings', '#/settings/profile', '#/settings/nutrition']) await go(h);
 await go('#/day/2026-11-18');
 check((await ev('window.__xss')) === undefined, 'nothing from the backup ran, on any screen');
-check((await text('.ex-name')) === XSS_IMG && (await text('.hero-type')).includes('<svg onload'), 'the script text shows as plain text (exercise name, session type)');
+check((await text('[data-exid] .ex-name')) === XSS_IMG && (await text('.hero-type')).includes('<svg onload'), 'the script text shows as plain text (exercise name, session type)');
 check((await ev(`document.querySelectorAll('main img, main script, main svg[onload], main [onerror], main [onload]').length`)) === 0, 'no element from the backup made it into the page');
 await go('#/plan');
 check((await text('.my-split-name')).includes('<svg') && (await ev(`!document.querySelector('.my-split [onload]')`)), 'saved split names stay text');

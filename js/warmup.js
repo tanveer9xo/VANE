@@ -149,13 +149,56 @@ const isLift = (ex) => ex?.kind !== 'cardio';
 const touched = (w) => !!w && (w.done || w.startedAt != null || w.endedAt != null);
 
 /**
- * Where the card shows: every training day today (lifts, cardio only, or not filled in yet), and an earlier day
- * whose warm-up was used, so its times stay visible and editable. Never on planned (future) or rest days.
+ * Where the card shows (1.18.1): every day that has a workout, past, today or planned. A rest day only when it has
+ * exercises or cardio anyway. (The live Start and tick run the clock on today only; see the actions below.)
  */
-export function showsWarmup(session, when) {
-  if (!session || session.type === BREAK) return false;
-  if (when === 'today') return true;
-  return when === 'past' && touched(normalizeWarmup(session.warmup));
+export function showsWarmup(session) {
+  if (!session) return false;
+  return session.type !== BREAK || (session.exercises ?? []).length > 0;
+}
+
+// ---------------------------------------------------------------------------
+// The card's state machine (1.18.1). One Start button and the tick; no separate End or Skip.
+//   idle    → never started.            Today: Start runs it; the tick asks for the times (after the fact).
+//   running → started, not ended.       Today: the tick ends it (end time now). The workout clock keeps going.
+//   ended   → ticked / end time given.  The tick unticks it (the times stay editable).
+// On any other day (past or planned) both Start and the tick open the times editor for that day's date.
+// ---------------------------------------------------------------------------
+
+/** 'idle' | 'running' | 'ended' */
+export function warmupState(session) {
+  const w = warmupOf(session);
+  if (w.done) return 'ended';
+  return w.startedAt != null ? 'running' : 'idle';
+}
+
+/** What Start does: 'start' (today: start now) or 'edit' (open the times editor). */
+export const startAction = (session, when) => (when === 'today' ? 'start' : 'edit');
+
+/** What the tick does: 'end' (today, running: end now), 'untick' (ended), or 'edit' (open the times editor). */
+export function tickAction(session, when) {
+  const state = warmupState(session);
+  if (state === 'ended') return 'untick';
+  return when === 'today' && state === 'running' ? 'end' : 'edit';
+}
+
+const MIN = 60000;
+/**
+ * The times editor's starting values (epoch ms). Saved times first. Otherwise, today (ticked without Start):
+ * End = now, Start = the workout start (first ticked set) or 5 minutes earlier. Any other day: Start = the workout
+ * start on that day or 07:00, End = Start + 5 minutes. → { startedAt, endedAt }
+ */
+export function editorDefaults(session, date, when, now) {
+  const w = warmupOf(session);
+  // A time on that very date (the same hh:mm on `date` lands on the same minute).
+  const onDay = (ms) => okTime(ms) && timeOnDate(date, hhmm(ms)) === Math.floor(ms / MIN) * MIN;
+  if (when === 'today') {
+    const endedAt = w.endedAt ?? now;
+    const startedAt = w.startedAt ?? (onDay(session?.startedAt) && session.startedAt <= endedAt ? session.startedAt : endedAt - 5 * MIN);
+    return { startedAt, endedAt };
+  }
+  const startedAt = w.startedAt ?? (onDay(session?.startedAt) ? session.startedAt : timeOnDate(date, '07:00'));
+  return { startedAt, endedAt: w.endedAt ?? startedAt + 5 * MIN };
 }
 
 /** Keep the card's other fields (times typed in, position) when only some change. */
@@ -207,9 +250,9 @@ export function timeOnDate(date, text) {
 
 /**
  * Typed times → the problem to show, or null when they're fine. Both optional, but an end needs a start; the end
- * can't be before the start, and neither can be later than now.
+ * can't be before the start, and neither can be later than `now` (pass Infinity for a planned day).
  */
-export function checkWarmupTimes(startedAt, endedAt, now) {
+export function checkWarmupTimes(startedAt, endedAt, now = Infinity) {
   if (endedAt != null && startedAt == null) return 'Add the start time too.';
   if (startedAt != null && startedAt > now) return 'The start time hasn’t happened yet.';
   if (endedAt != null && endedAt > now) return 'The end time hasn’t happened yet.';
@@ -218,11 +261,19 @@ export function checkWarmupTimes(startedAt, endedAt, now) {
 }
 
 /**
- * Times typed in (or cleared). An end time means the warm-up is done; clearing it makes it not done. The workout's
- * total then runs from this start (see workoutStartedAt).
+ * Times typed in (or cleared). An end time means the warm-up is done; clearing it makes it not done.
+ * The workout clock follows the warm-up start: it moves with it when the clock came from the warm-up (or never ran),
+ * and an earlier warm-up start always moves it earlier. A later one never cuts off a set ticked before it.
  */
 export function setWarmupTimes(session, startedAt, endedAt) {
-  return { warmup: patchWarmup(session, { startedAt, endedAt, done: endedAt != null, manual: true }) };
+  const w = warmupOf(session);
+  const clock = session?.startedAt ?? null;
+  const follows = clock == null || clock === w.startedAt;
+  const workoutStart = startedAt == null ? (follows ? null : clock) : follows || startedAt < clock ? startedAt : clock;
+  return {
+    warmup: patchWarmup(session, { startedAt, endedAt, done: endedAt != null, manual: true }),
+    startedAt: workoutStart,
+  };
 }
 
 /** Warm-up length in ms: start to end, or start to now while it runs; null before it starts. */
@@ -234,21 +285,27 @@ export function warmupDuration(session, now) {
 }
 
 /**
- * When the workout's total time starts: the warm-up start when the times were typed in, otherwise the earlier of the
- * warm-up start and the workout timer (a set can be ticked before the warm-up). null = not started.
+ * When the workout's total time starts: the earlier of the warm-up start and the workout clock (Start, or the first
+ * ticked set when the warm-up was never started). null = not started.
  */
 export function workoutStartedAt(session) {
   const w = normalizeWarmup(session?.warmup);
-  if (w?.manual && w.startedAt != null) return w.startedAt;
   const times = [w?.startedAt, session?.startedAt].filter(okTime);
   return times.length ? Math.min(...times) : null;
 }
 
-/** Total workout time in ms (warm-up included), to the finish or to now; null when it never started. */
+/** Longer than this isn't a real workout total (e.g. an earlier day "finished" days later): not shown. */
+export const MAX_WORKOUT_MS = 24 * 60 * MIN;
+
+/**
+ * Total workout time in ms, warm-up included, to the finish or to now. Ending the warm-up never stops it.
+ * null when it never started, or when the span is impossible (negative or over a day).
+ */
 export function workoutElapsed(session, now) {
   const start = workoutStartedAt(session);
   if (start == null) return null;
-  return Math.max(0, (session.finishedAt ?? now) - start);
+  const ms = (session.finishedAt ?? now) - start;
+  return ms >= 0 && ms <= MAX_WORKOUT_MS ? ms : null;
 }
 
 // ---------------------------------------------------------------------------

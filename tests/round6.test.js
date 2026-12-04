@@ -80,15 +80,17 @@ test('total workout time runs from the warm-up start to the finish, warm-up incl
   const b = day(TODAY, [W(100, 5)], 'Squat', { startedAt: at(9, 20) });
   Object.assign(b, startWarmup(b, at(9, 30)));
   assert.equal(workoutStartedAt(b), at(9, 20));
-  // Typed in: those times win, even when later than the first set.
+  // Typed in (1.18.1): a later warm-up start never cuts off the set ticked at 9:20; an earlier one moves the start.
   Object.assign(b, setWarmupTimes(b, at(9, 25), at(9, 35)));
-  assert.equal(workoutStartedAt(b), at(9, 25));
+  assert.equal(workoutStartedAt(b), at(9, 20));
+  Object.assign(b, setWarmupTimes(b, at(9, 10), at(9, 35)));
+  assert.equal(workoutStartedAt(b), at(9, 10));
+  assert.equal(b.startedAt, at(9, 10), 'the workout clock itself moves earlier');
   // Forgot everything, typed it all in afterwards (no Start, nothing timed): still a total.
   const c = day(TODAY, [W(100, 5)], 'Squat', { finishedAt: at(10, 30) });
   assert.equal(workoutElapsed(c, at(11, 0)), null, 'never timed');
   Object.assign(c, setWarmupTimes(c, at(9, 0), at(9, 15)));
   assert.equal(workoutElapsed(c, at(11, 0)), 90 * 60000);
-  assert.equal(c.startedAt, null, 'the workout timer field itself is never rewritten');
 });
 
 test('an earlier day: ticking only changes the mark; its times stay as typed', () => {

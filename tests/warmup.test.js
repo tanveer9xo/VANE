@@ -117,18 +117,14 @@ test('ticking without Start starts both clocks; unticking stops neither and keep
   assert.equal(u.warmup.startedAt, null);
 });
 
-test('shown on every training day today (1.18: cardio-only and empty too); not future or rest days; past only once used', () => {
-  assert.equal(showsWarmup(day(), 'today'), true);
-  assert.equal(showsWarmup(day(), 'past'), false, 'an earlier day without a warm-up');
-  assert.equal(showsWarmup(day({ warmup: { done: true, startedAt: 5 } }), 'past'), true, 'an earlier day whose warm-up was used: times stay visible');
-  assert.equal(showsWarmup(day({ warmup: { done: false, startedAt: null, pos: 2 } }), 'past'), false, 'moved but never used');
-  assert.equal(showsWarmup(day(), 'future'), false);
-  assert.equal(showsWarmup(day({ warmup: { done: true, startedAt: 5 } }), 'future'), false);
-  assert.equal(showsWarmup(day({ type: 'Break', exercises: [] }), 'today'), false);
+test('shown on every day with a workout (1.18.1): past, today, planned; a rest day only with exercises or cardio', () => {
+  for (const when of ['today', 'past', 'future']) assert.equal(showsWarmup(day(), when), true, when);
   assert.equal(showsWarmup(day({ exercises: [{ kind: 'cardio', name: 'Treadmill', sets: [], cardio: {} }] }), 'today'), true, 'cardio-only day');
-  assert.equal(showsWarmup(day({ exercises: [] }), 'today'), true, 'no exercises yet');
-  assert.equal(showsWarmup(day({ type: null }), 'today'), true, 'no session type');
-  assert.equal(showsWarmup(null, 'today'), false);
+  assert.equal(showsWarmup(day({ exercises: [] }), 'future'), true, 'a workout with no exercises yet');
+  assert.equal(showsWarmup(day({ type: null }), 'past'), true, 'no session type');
+  assert.equal(showsWarmup(day({ type: 'Break', exercises: [] }), 'today'), false, 'a rest day');
+  assert.equal(showsWarmup(day({ type: 'Break', exercises: [{ kind: 'cardio', name: 'Walking', sets: [], cardio: {} }] }), 'past'), true, 'a rest day with cardio');
+  assert.equal(showsWarmup(null, 'today'), false, 'no workout');
 });
 
 test('require warm-up: off by default; locks today until ticked; never past, future or imports', () => {
