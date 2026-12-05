@@ -2,7 +2,7 @@
 // The app only reads location.hash (never the query string). Anything not listed, malformed percent-encoding,
 // over-long links or control characters fall back to the Calendar.
 //
-//   #/  #/cal/YYYY-MM  #/day/YYYY-MM-DD  #/plan  #/timer
+//   #/  #/cal/YYYY-MM  #/day/YYYY-MM-DD  #/plan  #/plan/program/<lift>[/YYYY-MM-DD] (1.20)  #/timer
 //   #/progress  #/progress/<exercise>  #/progress/~records|~map|~consistency  #/progress/~body[/YYYY-MM-DD]
 //   #/progress/~cardio/<activity>
 //   #/settings[/profile|nutrition|backup|targets]  #/welcome/1…5  #/body[/YYYY-MM-DD] (old link)
@@ -35,7 +35,14 @@ export function parseRoute(hash) {
     case '': return ok('cal');
     case 'cal': return !args.length ? ok('cal') : args.length === 1 && parseMonthKey(args[0]) ? ok('cal', args) : bad;
     case 'day': return args.length === 1 && date(args[0]) ? ok('day', args) : bad;
-    case 'plan': case 'timer': return args.length ? bad : ok(name);
+    case 'timer': return args.length ? bad : ok(name);
+    case 'plan': {
+      if (!args.length) return ok('plan');
+      // A program (programs.js): a known lift id is checked by the screen; the shape is checked here.
+      const [seg, lift, day] = args;
+      if (seg !== 'program' || !/^[a-z]{2,20}$/.test(lift ?? '') || args.length > 3) return bad;
+      return args.length === 3 ? (date(day) ? ok('plan', [seg, lift, day]) : bad) : ok('plan', [seg, lift]);
+    }
     case 'welcome': return args.length <= 1 && (!args.length || /^[1-5]$/.test(args[0])) ? ok('welcome', args) : bad;
     case 'settings': return !args.length ? ok('settings') : args.length === 1 && SETTINGS.includes(args[0]) ? ok('settings', args) : bad;
     case 'body': return !args.length || (args.length === 1 && date(args[0])) ? ok('body', args) : bad;

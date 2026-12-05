@@ -9,7 +9,7 @@ import { activityFor, newCardioExercise, isCardioExercise, derive, FIELDS as CAR
 import { dUnit, spUnit, toShownD, fromShownD, fmtD, fmtSp } from '../units.js';
 import { pickerTypes, typeById, typeName, typeColor } from '../types.js';
 import {
-  BREAK, SKIP_REASONS, uid, SET_TYPE_LABEL, isTrainingType, newSession, newExercise, newSet,
+  BREAK, SKIP_REASONS, uid, SET_TYPE_LABEL, SET_LABELS, isTrainingType, newSession, newExercise, newSet,
   exerciseKey, cleanName, cleanNote, parseWeight, parseReps, parseMinutes, formatTarget, formatReps,
 } from '../model.js';
 import {
@@ -26,6 +26,7 @@ import { setKeepAwake, wakeLockSupported } from '../wakelock.js';
 import { todayISO, addDays, formatDayTitle, formatShort, monthOf, monthKey, relativeDay, isValidISODate } from '../dates.js';
 import { openExercisePicker } from './picker.js';
 import { groupIcon } from '../muscles.js';
+import { LIFTS, isLiftExercise } from '../programs.js';
 import {
   buildWarmup, showsWarmup, warmupOf, warmupLocks, startWarmup, setWarmupDone, WARMUP_HINT,
   warmupDuration, warmupLiveMs, workoutElapsed, warmupPos, setWarmupPos, warmupState,
@@ -1011,12 +1012,17 @@ export function renderDay(root, date) {
               preset(null, `Default ${formatClock(typeRest(mech) * 1000)}`, ex.restSeconds == null, () => { ex.restSeconds = null; close(); structural(); }, 'default'),
               REST_PRESETS.map((sec) => preset(sec, formatClock(sec * 1000), sec === ex.restSeconds, () => { ex.restSeconds = sec; close(); structural(); }, String(sec))))),
           h('div', { class: 'menu' },
+            programFor(ex) ? h('a', { class: 'menu-item', href: `#/plan/program/${programFor(ex).id}/${date}`, dataset: { program: programFor(ex).id }, onclick: () => close() },
+              icon('up'), h('span', {}, '4-week progression')) : null,
             moveItems(ex.id, cardOrder().indexOf(ex.id), cardOrder().length, close),
             ex.sets.length ? h('button', { class: 'menu-item', onclick: () => { close(); removeSet(ex, ex.sets.length - 1); } }, icon('minus'), h('span', {}, 'Remove last set')) : null,
             h('button', { class: 'menu-item danger', onclick: () => { close(); removeExercise(ex); } }, icon('trash'), h('span', {}, `Remove ${exLabel(ex.name)}`))));
       },
     }).then(() => render());
   }
+
+  /** The program (programs.js) an exercise belongs to, if any: its ⋯ menu links to it. */
+  const programFor = (ex) => (isCardioExercise(ex) ? null : Object.values(LIFTS).find((l) => isLiftExercise(l, ex.name)) ?? null);
 
   /** The −/+ step for an exercise in the shown unit: natural pound steps (2.5, 5, 10 lb) in lb (units.js). */
   const stepOf = (ex) => naturalStep(weightStepFor(ex, store.state.settings), units());
@@ -1113,7 +1119,7 @@ export function renderDay(root, date) {
 
     const tick = h('button', {
       class: 'tick', 'aria-pressed': String(!!set.done),
-      'aria-label': `${exLabel(ex.name)}, set ${n} done`, dataset: { fkey: `${ex.id}:${i}:d` }, ...off,
+      'aria-label': `${exLabel(ex.name)}, set ${n}${set.label ? ` (${SET_LABELS[set.label]})` : ''} done`, dataset: { fkey: `${ex.id}:${i}:d` }, ...off,
       onclick: () => toggleDone(ex, set, i, row, tick),
     }, h('span', { class: 'tick-ic' }, icon('check')));
 
@@ -1121,7 +1127,7 @@ export function renderDay(root, date) {
       h('button', {
         class: 'set-type', dataset: { fkey: `${ex.id}:${i}:t` }, ...off,
         'aria-label': `Set ${n}: ${SET_TYPE_LABEL[type]}. Change set type`,
-        onclick: () => { set.type = SET_CYCLE[type]; structural(); },
+        onclick: () => { set.type = SET_CYCLE[type]; delete set.label; structural(); },
       }, type === 'warmup' ? 'W' : type === 'failure' ? 'F' : String(n), h('span', { class: 'pr-mark' }, icon('trophy'))),
       h('div', { class: 'stepper' },
         stepBtn('minus', `${exLabel(ex.name)}, set ${n}: weight minus ${fmtWU(step)}`, `${ex.id}:${i}:w-`, () => bump('weight', -step)),
@@ -1132,6 +1138,8 @@ export function renderDay(root, date) {
         h('span', { class: 'val' }, repsIn, h('span', { class: 'unit', 'aria-hidden': 'true' }, 'reps')),
         stepBtn('plus', `${exLabel(ex.name)}, set ${n}: one more rep`, `${ex.id}:${i}:r+`, () => bump('reps', 1))),
       tick);
+    // A program's set (programs.js): "Top set" / "Back-off" under the row. Still a normal working set.
+    if (set.label && SET_LABELS[set.label]) row.append(h('p', { class: 'set-label', dataset: { label: set.label } }, SET_LABELS[set.label]));
     if (target) {
       const line = h('p', { class: 'set-target', id: `tg-${ex.id}-${i}` });
       paintTarget(line, set, target);

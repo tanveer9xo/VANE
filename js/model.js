@@ -10,8 +10,9 @@ import { normalizeSplits } from './splits.js';
 import { LIMITS, safeKey } from './importguard.js';
 import { normalizeCardio, migrateTreadmillMinutes, isCardioItem, normalizeCardioItem, cardioItem, addLegacyTreadmill } from './cardio.js';
 import { normalizeWarmup } from './warmup.js';
+import { normalizePrograms } from './programdata.js';
 
-export const APP_VERSION = '1.19.1'; // keep in sync with VERSION in sw.js (a test checks this)
+export const APP_VERSION = '1.20.0'; // keep in sync with VERSION in sw.js (a test checks this)
 export const SCHEMA_VERSION = 12;
 
 // Session types are data since v7 (js/types.js): ids are stable, names and colours are editable.
@@ -32,6 +33,8 @@ export const DEFAULT_EXERCISES = [
 // Set types: warm-ups stay visible but never count toward volume, PRs, est. 1RM or hints.
 export const SET_TYPES = ['warmup', 'working', 'failure'];
 export const SET_TYPE_LABEL = { warmup: 'Warm-up', working: 'Working', failure: 'Failure' };
+// 1.20: an optional label on a set from a program (programs.js). The set stays a normal working set.
+export const SET_LABELS = { top: 'Top set', backoff: 'Back-off' };
 
 export const WEIGHT_STEPS = [1, 2.5, 5];
 // The pound steps (2.5, 5, 10 lb) as the kg values that are stored; see units.js STEP_CHOICES.
@@ -56,6 +59,7 @@ export const DEFAULT_SETTINGS = {
   muscleTarget: 10, // weekly sets per muscle group (body map), unless muscleTargets has its own number
   muscleTargets: {}, // { 'Chest': 12, … } per-group weekly targets
   measureSites: [...DEFAULT_TRACKED], // body measurement sites shown on the Body tab (measure.js GROUPS)
+  programs: {}, // 1.20: { deadlift: { e1rm: kg, drop, week, savedOn } } per lift (programdata.js); empty = never opened
 };
 
 // Optional one-tap reasons for a skipped planned day (on-device only, never required).
@@ -370,6 +374,7 @@ function normalizeExercise(raw) {
       reps: parseReps(s?.reps),
       done: s?.done !== false,
       type: SET_TYPES.includes(s?.type) ? s.type : 'working',
+      ...(Object.hasOwn(SET_LABELS, s?.label ?? '') ? { label: s.label } : {}),
     }))
     : [];
   return {
@@ -697,6 +702,7 @@ export function pickSettings(raw) {
       .filter(([g, n]) => GROUPS.includes(g) && intIn(n, 1, 40) != null).map(([g, n]) => [g, Number(n)]));
   }
   if (Array.isArray(raw?.measureSites)) out.measureSites = normalizeTracked(raw.measureSites);
+  if (raw?.programs && typeof raw.programs === 'object') out.programs = normalizePrograms(raw.programs);
   if (raw?.weeklyMin === null) out.weeklyMin = null;
   else if (intIn(raw?.weeklyMin, 1, 14) != null) out.weeklyMin = intIn(raw.weeklyMin, 1, 14);
   return out;
