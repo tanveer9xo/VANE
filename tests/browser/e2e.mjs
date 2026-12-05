@@ -978,7 +978,7 @@ await go(`#/day/${TODAY}`);
 await click('.ex:nth-child(1 of .ex) .set-row:nth-child(1) .tick'); // an open set on today's Upper → rest in the Upper colour
 await sleep(300);
 check(await ev(`document.querySelector('.rest-bar').classList.contains('t-green') && getComputedStyle(document.querySelector('.rest-bar')).backgroundColor === ${J(UPPER_BLOCK)}`), 'rest bar in the session colour');
-check(J(await ev(`[...document.querySelectorAll('.rest-bar button')].map(b => b.textContent.trim())`)) === J(['+15', 'Skip']) && (await text('.rest-bar .rt-label')).startsWith('Rest'), `rest bar: Rest, time, +15, Skip (${J(await ev(`[...document.querySelectorAll('.rest-bar button')].map(b => b.textContent)`))}, ${await text('.rest-bar .rt-label')})`);
+check(J(await ev(`[...document.querySelectorAll('.rest-bar button')].map(b => b.textContent.trim())`)) === J(['−15', '+15', 'Skip']) && (await text('.rest-bar .rt-label')).startsWith('Rest'), `rest bar: Rest, time, −15, +15, Skip (${J(await ev(`[...document.querySelectorAll('.rest-bar button')].map(b => b.textContent)`))}, ${await text('.rest-bar .rt-label')})`);
 check(await ev(`parseFloat(getComputedStyle(document.querySelector('.rest-bar .rt-time')).fontSize) >= 20`), 'rest time at 20 px');
 await showToast('Copied to Fri 27 Nov');
 await sleep(150);
@@ -2371,7 +2371,7 @@ await sleep(300);
 check((await text('dialog.sheet [data-rest="default"]')) === 'Default 1:15' && (await ev(`document.querySelector('dialog.sheet [data-mechanic="isolation"]').getAttribute('aria-pressed')`)) === 'true', 'the exercise menu: its type (Isolation) and “Default 1:15”');
 await click('dialog.sheet [data-rest="60"]');
 await sleep(500);
-check((await chip('lr')) === '1:00' && (await sessionOf(TODAY)).exercises.find((e) => e.id === 'lr').restSeconds === 60, 'its own rest (the pill) is saved and shown');
+check((await chip('lr')) === '1:00' && (await store(`m.catalogRecord('Lateral Raise').restSeconds`)) === 60 && (await sessionOf(TODAY)).exercises.find((e) => e.id === 'lr').restSeconds === null, 'its own rest (the pill) is saved for the exercise (1.19.2) and shown');
 await tickSet('lr', 0);
 check(near((await restBar())?.secs, 60), 'the pill wins over the type default');
 await click('[data-fkey="lr:rest"]');
@@ -2484,6 +2484,134 @@ await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, devi
 await ev(`Promise.all([import('./js/store.js'), import('./js/timer.js')]).then(async ([m, t]) => { t.stopRest(); if (m.getSession(${J(TODAY)})) await m.deleteSession(${J(TODAY)}); return true; })`);
 
 check(externalRequests.length === 0, `no network calls outside the app${externalRequests.length ? `: ${externalRequests.slice(0, 3).join(', ')}` : ''}`);
+
+// ---------------- 1.19.2: rest you set is remembered for the exercise ----------------
+{
+  const saved = (name) => store(`m.savedRestFor(${J(name)})`);
+  const openMenu = async (id) => { await click(`[data-fkey="${id}:rest"]`); await sleep(350); };
+  const barSecs = async () => (await restBar())?.secs ?? null;
+  await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+  await ev(`import('./js/store.js').then(m => m.resetAllSavedRests())`);
+  await r19Day();
+  await openToday();
+  // Squat: 2:00 between sets, remembered (the switch is on by default).
+  await openMenu('sq');
+  check((await ev(`document.querySelector('dialog.sheet #rest-remember').checked`)) && (await text('dialog.sheet #saved-rest')) === 'No saved rest: the defaults in Settings apply.', 'the rest editor: “Remember for next time” on by default, nothing saved yet');
+  await click('dialog.sheet [data-rest="120"]');
+  await sleep(500);
+  check(J(await saved('Squat')) === J({ restSeconds: 120 }) && (await chip('sq')) === '2:00' && /saved for this exercise/.test(await ev(`document.querySelector('[data-fkey="sq:rest"]').getAttribute('aria-label')`)) && (await waitToast(/2:00 between sets, saved for Squat/)),
+    'Squat 2:00 between sets: saved for the exercise');
+  // Heavy sets (5 reps): the saved 2:00, not 2:30 + 0:30.
+  await tickSet('sq', 0);
+  check(near(await barSecs(), 120), `a saved rest gets no heavy extra (${await barSecs()} s)`);
+  // +15 / −15 on the countdown: that countdown only.
+  await click('.rest-bar .rt-btn[aria-label="Add 15 seconds"]');
+  await sleep(200);
+  const plus = await barSecs();
+  await click('.rest-bar .rt-btn[aria-label="Take off 15 seconds"]');
+  await click('.rest-bar .rt-btn[aria-label="Take off 15 seconds"]');
+  await sleep(200);
+  const minus = await barSecs();
+  check(near(plus, 135) && near(minus, 105) && J(await saved('Squat')) === J({ restSeconds: 120 }), `+15 → ${plus} s, −15 twice → ${minus} s; the saved 2:00 is unchanged`);
+  // Before the next exercise: 3:00, remembered.
+  await openMenu('sq');
+  await click('dialog.sheet [data-rest="next-180"]');
+  await sleep(500);
+  check(J(await saved('Squat')) === J({ restSeconds: 120, restNext: 180 }), 'Squat 3:00 before the next exercise: saved');
+  await openMenu('sq');
+  check((await text('dialog.sheet #saved-rest')) === 'Saved rest: 2:00 between sets, 3:00 before next exercise' && (await exists('dialog.sheet [data-fkey="rest-reset"]')), `the menu shows “${await text('dialog.sheet #saved-rest')}” with Reset to default`);
+  await shot('84-rest-saved-menu');
+  await ev(`document.querySelector('dialog.sheet')?.close(); true`);
+  await sleep(300);
+  await tickSet('sq', 1);
+  await tickSet('sq', 2);
+  await sleep(300);
+  { const b = await restBar(); check(near(b?.secs, 180) && /^Next exercise: Lat Pulldown/.test(b?.text ?? ''), `after Squat's last set: the saved 3:00 (${b?.secs} s, “${b?.text}”)`); }
+  // Remember off: Lat Pulldown 1:00 for this workout only.
+  await openMenu('lp');
+  await ev(`(()=>{const c=document.querySelector('dialog.sheet #rest-remember'); c.click(); return c.checked})()`);
+  await click('dialog.sheet [data-rest="60"]');
+  await sleep(500);
+  const lpDay = (await sessionOf(TODAY)).exercises.find((e) => e.id === 'lp');
+  check((await saved('Lat Pulldown')) === null && lpDay.restSeconds === 60 && lpDay.restOnce === true && (await chip('lp')) === '1:00' && /this workout only/.test(await ev(`document.querySelector('[data-fkey="lp:rest"]').getAttribute('aria-label')`)),
+    'Remember off: 1:00 for this workout only, nothing saved');
+  // A custom m:ss: 0:05 refused, 1:40 saved.
+  await openMenu('lr');
+  await setValue('dialog.sheet #rest-custom-sets', '0:05');
+  check((await waitToast(/Enter 0:10 to 15:00/)) && (await saved('Lateral Raise')) === null, 'a custom rest under 0:10 is refused');
+  await setValue('dialog.sheet #rest-custom-sets', '1:40');
+  await sleep(500);
+  check(J(await saved('Lateral Raise')) === J({ restSeconds: 100 }) && (await chip('lr')) === '1:40', 'a custom 1:40 is saved');
+  // The next workout, a past day and a planned day: the saved rest follows the exercise; the one-off doesn't.
+  for (const d of ['2026-11-13', TODAY, '2026-11-27']) {
+    await ev(`Promise.all([import('./js/store.js'), import('./js/model.js'), import('./js/timer.js')]).then(async ([m, model, t]) => {
+      t.stopRest(); if (m.getSession(${J(d)})) await m.deleteSession(${J(d)});
+      const s = model.newSession(${J(d)}, m.state.settings, 'Upper');
+      const ex = (id, name, w, reps, n) => ({ ...model.newExercise(name, Array.from({ length: n }, () => ({ weight: w, reps }))), id });
+      s.exercises = [ex('sq', 'Squat', 100, 5, 3), ex('lp', 'Lat Pulldown', 50, 10, 2), ex('lr', 'Lateral Raise', 8, 12, 2)];
+      await m.addSession(s); return true; })`);
+    await go('#/');
+    await go(`#/day/${d}`);
+    check(J([await chip('sq'), await chip('lp'), await chip('lr')]) === J(['2:00', '2:30', '1:40']), `${d}: Squat 2:00 and Lateral Raise 1:40 (saved), Lat Pulldown back to 2:30`);
+  }
+  // Reset one.
+  await openMenu('lr');
+  await click('dialog.sheet [data-fkey="rest-reset"]');
+  await sleep(500);
+  check((await saved('Lateral Raise')) === null && (await chip('lr')) === '1:15', 'Reset to default: Lateral Raise back to 1:15');
+  // Settings → Rest timer: what's saved, and reset all (with a confirmation).
+  await go('#/settings');
+  check(J(await ev(`[...document.querySelectorAll('#saved-rests li')].map(l => l.innerText.replace(/\\s+/g, ' '))`)) === J(['Squat 2:00 between sets, 3:00 before next']) && /saved for that exercise and overrides these/.test(await text('#rest')),
+    `Settings lists the saved rest (${J(await ev(`[...document.querySelectorAll('#saved-rests li')].map(l => l.innerText.replace(/\\s+/g, ' '))`))})`);
+  // Export → reset all → import: the saved rest comes back.
+  const file = await ev(`import('./js/store.js').then(m => JSON.stringify(m.exportPayload()))`);
+  await ev(`document.querySelector('#rest').scrollIntoView({ block: 'start' }); true`);
+  await sleep(150);
+  await shot('85-settings-saved-rests');
+  await click('#reset-saved-rests');
+  await sleep(300);
+  check(await exists('dialog.dialog[open]') && /Reset all saved rest times\?/.test(await text('dialog.dialog h2')), 'Reset all asks first');
+  await click('dialog.dialog button[value="cancel"]');
+  await sleep(300);
+  check(J(await saved('Squat')) === J({ restSeconds: 120, restNext: 180 }), 'Cancel keeps them');
+  await click('#reset-saved-rests');
+  await sleep(300);
+  await click('dialog.dialog button[value="ok"]');
+  await sleep(500);
+  check((await saved('Squat')) === null && (await text('#saved-rests')) === 'No exercise has a saved rest yet.' && (await waitToast(/Saved rest times reset/)), 'Reset all: every saved rest gone');
+  await ev(`import('./js/store.js').then(async (m) => { await m.importData(m.migrateBackup(JSON.parse(${J(file)})), 'replace'); return true; })`);
+  check(J(await saved('Squat')) === J({ restSeconds: 120, restNext: 180 }), 'export → import: the saved rest comes back');
+  // An older file without the field (1.19.1) still imports cleanly.
+  const oldFile = { schemaVersion: 12, exportedAt: new Date(2026, 10, 20).toISOString(), sessions: [{ date: '2026-10-02', type: 'Upper', exercises: [{ name: 'Overhead Press', restSeconds: 150, sets: [{ weight: 40, reps: 8, done: true, type: 'working' }] }] }], exercises: [{ key: 'overhead press', name: 'Overhead Press', primary: ['Shoulders'], secondary: [] }] };
+  const imported = await ev(`import('./js/store.js').then(async (m) => { await m.importData(m.migrateBackup(${J(oldFile)}), 'merge'); return { s: m.getSession('2026-10-02')?.exercises[0]?.restSeconds ?? null, r: m.savedRestFor('Overhead Press') }; })`);
+  check(imported.s === 150 && imported.r === null && J(await saved('Squat')) === J({ restSeconds: 120, restNext: 180 }), `a 1.19.1 file imports cleanly (its day keeps 2:30, nothing saved for it, Squat's saved rest kept) (${J(imported)})`);
+  // 320 / 360 / 412 px: the rest editor, the Settings list and the rest bar with −15 / +15 / Skip fit.
+  for (const width of [320, 360, 412]) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 780, deviceScaleFactor: 2, mobile: true });
+    await r19Day();
+    await openToday();
+    await tickSet('sq', 0);
+    const barFits = await ev(`(()=>{const b=document.querySelector('.rest-bar'); if(!b) return false; const r=b.getBoundingClientRect(); const ok=[...b.querySelectorAll('.rt-btn, .rt-main, .rt-time')].every(e=>{const q=e.getBoundingClientRect(); return q.left>=r.left-0.5 && q.right<=r.right+0.5 && (!e.matches('.rt-btn') || q.height>=44)}) && b.querySelector('.rt-label').getBoundingClientRect().right <= b.querySelector('.rt-time').getBoundingClientRect().left + 0.5; const t=b.querySelector('.rt-time'); return ok && t.scrollWidth<=t.clientWidth+1})()`);
+    await openMenu('sq');
+    const over = await overflowing();
+    const sheetOver = await ev(`(()=>{const d=document.querySelector('dialog.sheet'); return [...d.querySelectorAll('*')].filter(e=>{const r=e.getBoundingClientRect(); return r.width && (r.right>innerWidth+1 || r.left<-1)}).slice(0,3).map(e=>e.className||e.tagName)})()`);
+    const small = await ev(`[...document.querySelectorAll('dialog.sheet .presets button, dialog.sheet .rest-custom input, dialog.sheet [data-fkey=rest-reset]')].filter(b => b.offsetParent && b.getBoundingClientRect().height < 44).map(b => b.className || b.id)`);
+    check(barFits && over.length === 0 && sheetOver.length === 0 && small.length === 0, `${width} px: the rest bar (−15, +15, Skip) and the rest editor fit, controls ≥ 44 px${sheetOver.length ? ` (${J(sheetOver)})` : ''}${small.length ? ` (small: ${J(small.slice(0, 3))})` : ''}`);
+    await ev(`document.querySelector('dialog.sheet #rest-remember').scrollIntoView({ block: 'start' }); true`);
+    await sleep(150);
+    await shot(`84-rest-editor-${width}`);
+    await ev(`document.querySelector('dialog.sheet')?.close(); true`);
+    await sleep(300);
+    await shot(`86-rest-bar-${width}`);
+    await go('#/settings');
+    await ev(`document.querySelector('#rest').scrollIntoView({ block: 'start' }); true`);
+    await sleep(150);
+    check((await ev('document.documentElement.scrollWidth <= innerWidth')) && (await overflowing()).length === 0, `${width} px: Settings → Rest timer with the saved list fits`);
+    await shot(`85-settings-saved-rests-${width}`);
+  }
+  await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+  await ev(`Promise.all([import('./js/store.js'), import('./js/timer.js')]).then(async ([m, t]) => { t.stopRest(); await m.resetAllSavedRests(); for (const d of ['2026-11-13', '2026-11-27', '2026-10-02', ${J(TODAY)}]) if (m.getSession(d)) await m.deleteSession(d); return true; })`);
+}
 
 // ---------------- home-screen icon (a preview page: the real launcher draws the installed icon) ----------------
 // The app's service worker answers every navigation with the app shell, so bypass it for this page.

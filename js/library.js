@@ -150,6 +150,7 @@ const exKey = (name) => String(name ?? '').replace(/\s+/g, ' ').trim().toLowerCa
  *     custom, favourite, needsMuscle, mechanic? ('compound' | 'isolation', set when you choose it; rest.js) }
  * needsMuscle = no library match and no muscle known yet → ask once ("Which muscle does this train?").
  */
+const restOk = (v) => Number.isInteger(v) && v >= 10 && v <= 900;
 export function normalizeCatalogRecord(raw) {
   const name = String(raw?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
   if (!name) return null;
@@ -164,6 +165,9 @@ export function normalizeCatalogRecord(raw) {
     custom: raw.custom === true,
     favourite: raw.favourite === true,
     ...(raw.mechanic === 'compound' || raw.mechanic === 'isolation' ? { mechanic: raw.mechanic } : {}), // 1.19, optional: your choice
+    // 1.19.2, optional: rest you saved for this exercise (seconds, 0:10–15:00; rest.js), between sets and before the next one
+    ...(restOk(raw.restSeconds) ? { restSeconds: raw.restSeconds } : {}),
+    ...(restOk(raw.restNext) ? { restNext: raw.restNext } : {}),
     needsMuscle: raw.needsMuscle === true && !primary.length,
   };
 }

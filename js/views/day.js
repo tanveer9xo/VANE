@@ -3,7 +3,9 @@ import { h, icon, plate, toast, confirmDialog, sheet } from '../ui.js';
 import * as store from '../store.js';
 import { exName as exLabel } from '../library.js';
 import { fmtW, fmtWU, parseShownW, shownVolume, wUnit, units, naturalStep, bumpWeight } from '../units.js';
-import { baseRest, restAfter, MECHANICS, MECHANIC_LABEL, restSettings } from '../rest.js';
+import {
+  baseRest, ownRest, restAfter, restBeforeNext, chooseRest, savedRestText, parseRestInput, isRest, MECHANICS, MECHANIC_LABEL, restSettings,
+} from '../rest.js';
 import { goalHint } from '../profile.js';
 import { activityFor, newCardioExercise, isCardioExercise, derive, FIELDS as CARDIO_FIELDS } from '../cardio.js';
 import { dUnit, spUnit, toShownD, fromShownD, fmtD, fmtSp } from '../units.js';
@@ -32,6 +34,7 @@ import {
 } from '../warmup.js';
 
 const REST_PRESETS = [45, 60, 90, 120, 150, 180, 240];
+const NEXT_PRESETS = [60, 90, 120, 180, 240]; // rest before the next exercise (1.19.2)
 const SET_CYCLE = { working: 'warmup', warmup: 'failure', failure: 'working' };
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -930,7 +933,9 @@ export function renderDay(root, date) {
     if (collapsed) return art;
 
     const mech = store.mechanicFor(ex.name);
-    const rest = baseRest(ex, mech, store.state.settings);
+    const savedRest = store.savedRestFor(ex.name);
+    const rest = baseRest(ex, mech, store.state.settings, savedRest);
+    const restSrc = ownRest(ex, savedRest)?.source;
     const step = stepOf(ex);
     const lock = locked();
     const targets = targetsFor(ex);
@@ -938,7 +943,7 @@ export function renderDay(root, date) {
       h('div', { class: 'ex-info' },
         h('button', {
           class: 'chip', dataset: { fkey: `${ex.id}:rest` }, onclick: () => openExerciseSheet(ex),
-          'aria-label': `Rest ${formatClock(rest * 1000)} between sets (${ex.restSeconds != null ? 'this exercise' : `${MECHANIC_LABEL[mech]} default`}). Change`,
+          'aria-label': `Rest ${formatClock(rest * 1000)} between sets (${{ once: 'this workout only', saved: 'saved for this exercise', day: 'this day' }[restSrc] ?? `${MECHANIC_LABEL[mech]} default`}). Change`,
         }, icon('timer'), h('span', { class: 'num' }, formatClock(rest * 1000))),
         h('p', { class: 'last-time' }, lastAll
           ? ['Last ', h('span', { class: 'num' }, lastAll.sets.map((x) => `${x.type === 'warmup' ? 'W ' : ''}${formatSet(x, true)}`).join(', '))]
@@ -980,16 +985,45 @@ export function renderDay(root, date) {
   }
 
   /**
-   * An exercise's menu: note, compound or isolation (sets its default rest), rest between sets (its own, or the
-   * default for its type), move, remove.
+   * An exercise's menu: note, compound or isolation (sets its default rest), rest between sets and before the next
+   * exercise (1.19.2: remembered for the exercise unless "Remember for next time" is off; rest.js), move, remove.
    */
   function openExerciseSheet(ex, focusNote = false) {
     const mech = store.mechanicFor(ex.name);
     const rs = restSettings(store.state.settings);
     const typeRest = (m) => (m === 'compound' ? rs.restCompound : rs.restIsolation);
+    const saved = store.savedRestFor(ex.name);
+    const own = ownRest(ex, saved);
+    const nextOwn = ex.restNextOnce === true ? isRest(ex.restNext) : saved?.restNext != null; // false: the default applies
+    const nextNow = restBeforeNext(ex, store.state.settings, saved);
+    let remember = true;
+    const clock = (sec) => formatClock(sec * 1000);
     sheet({
       title: exLabel(ex.name),
       build: (close) => {
+        /** A rest chosen in this menu: saved for the exercise, or (Remember off) for this workout only. */
+        const apply = async (kind, seconds) => {
+          const c = chooseRest(kind, seconds, remember);
+          Object.assign(ex, c.day);
+          for (const k of ['restOnce', 'restNextOnce']) if (ex[k] === false) delete ex[k];
+          if (ex.restNext == null) delete ex.restNext;
+          if (c.saved) await store.setSavedRest(ex.name, c.saved);
+          close();
+          await structural();
+          const what = kind === 'next' ? 'before the next exercise' : 'between sets';
+          toast(`${isRest(seconds) ? clock(seconds) : 'Default'} ${what}${remember ? `, saved for ${exLabel(ex.name)}` : ', this workout only'}`);
+        };
+        const custom = (id, kind, label) => h('div', { class: 'rest-custom' },
+          h('label', { for: id }, label),
+          h('input', {
+            id, class: 'num-input rest-input', type: 'text', inputmode: 'numeric', autocomplete: 'off', placeholder: 'm:ss',
+            onchange: (e) => {
+              const v = parseRestInput(e.target.value);
+              if (!isRest(v)) { toast('Enter 0:10 to 15:00 (m:ss or seconds).'); e.target.value = ''; return; }
+              apply(kind, v);
+            },
+          }));
+        const savedText = savedRestText(saved, clock);
         const note = h('textarea', {
           id: 'ex-note', rows: '2', maxlength: '500', placeholder: 'Seat height, grip, machine setting…', value: ex.note ?? '',
           oninput: (e) => { ex.note = cleanNote(e.target.value); changed(); },
@@ -1005,11 +1039,34 @@ export function renderDay(root, date) {
               onclick: async () => { await store.setMechanic(ex.name, m); close(); },
             }, MECHANIC_LABEL[m]))),
             h('p', { class: 'fine' }, `Sets the default rest: Compound ${formatClock(rs.restCompound * 1000)}, Isolation ${formatClock(rs.restIsolation * 1000)}, +${formatClock(rs.restHeavyBonus * 1000)} on sets of 5 reps or fewer.`)),
+          h('div', { class: 'field-row rest-remember' },
+            h('label', { for: 'rest-remember' }, 'Remember for next time', h('small', {}, 'Off: this workout only')),
+            h('input', { id: 'rest-remember', type: 'checkbox', class: 'switch', checked: true, onchange: (e) => { remember = e.target.checked; } })),
           h('div', { class: 'field' },
             h('span', { class: 'label', id: 'rest-l' }, 'Rest between sets'),
             h('div', { class: 'presets left', role: 'group', 'aria-labelledby': 'rest-l' },
-              preset(null, `Default ${formatClock(typeRest(mech) * 1000)}`, ex.restSeconds == null, () => { ex.restSeconds = null; close(); structural(); }, 'default'),
-              REST_PRESETS.map((sec) => preset(sec, formatClock(sec * 1000), sec === ex.restSeconds, () => { ex.restSeconds = sec; close(); structural(); }, String(sec))))),
+              preset(null, `Default ${clock(typeRest(mech))}`, !own, () => apply('sets', null), 'default'),
+              REST_PRESETS.map((sec) => preset(sec, clock(sec), own?.seconds === sec, () => apply('sets', sec), String(sec)))),
+            custom('rest-custom-sets', 'sets', 'Other (m:ss)')),
+          h('div', { class: 'field' },
+            h('span', { class: 'label', id: 'rest-next-l' }, 'Rest before the next exercise'),
+            h('div', { class: 'presets left', role: 'group', 'aria-labelledby': 'rest-next-l' },
+              preset(null, `Default ${clock(rs.restBetweenExercises)}`, !nextOwn, () => apply('next', null), 'next-default'),
+              NEXT_PRESETS.map((sec) => preset(sec, clock(sec), nextOwn && nextNow === sec, () => apply('next', sec), `next-${sec}`))),
+            custom('rest-custom-next', 'next', 'Other (m:ss)')),
+          savedText
+            ? h('div', { class: 'saved-rest' },
+              h('p', { id: 'saved-rest' }, `Saved rest: ${savedText}`),
+              h('button', {
+                class: 'btn small soft', type: 'button', dataset: { fkey: 'rest-reset' },
+                onclick: async () => {
+                  await store.setSavedRest(ex.name, { restSeconds: null, restNext: null });
+                  close();
+                  await structural();
+                  toast(`${exLabel(ex.name)} is back to the default rest`);
+                },
+              }, 'Reset to default'))
+            : h('p', { class: 'fine', id: 'saved-rest' }, 'No saved rest: the defaults in Settings apply.'),
           h('div', { class: 'menu' },
             moveItems(ex.id, cardOrder().indexOf(ex.id), cardOrder().length, close),
             ex.sets.length ? h('button', { class: 'menu-item', onclick: () => { close(); removeSet(ex, ex.sets.length - 1); } }, icon('minus'), h('span', {}, 'Remove last set')) : null,
@@ -1052,7 +1109,7 @@ export function renderDay(root, date) {
    * → { seconds, text } or null when nothing is left (no rest after the final set of the workout).
    */
   function restPlan(ex, i) {
-    const r = restAfter({ exercises: session.exercises, ex, i, mechanic: store.mechanicFor(ex.name), settings: store.state.settings, isDone: isExDone });
+    const r = restAfter({ exercises: session.exercises, ex, i, mechanic: store.mechanicFor(ex.name), settings: store.state.settings, isDone: isExDone, saved: store.savedRestFor(ex.name) });
     if (r.kind === 'none') return null;
     if (r.kind === 'set') {
       const t = targetsFor(ex)[r.setIndex];

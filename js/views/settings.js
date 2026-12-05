@@ -15,7 +15,8 @@ import { GROUPS } from '../muscles.js';
 import { wakeLockSupported } from '../wakelock.js';
 import { applyAppearance, savedAppearance } from '../theme.js';
 import { STEP_CHOICES, shownVolume, wUnit, lUnit, fmtD, dUnit } from '../units.js';
-import { REST_DEFAULTS, restSettings, parseRestInput } from '../rest.js';
+import { REST_DEFAULTS, restSettings, parseRestInput, savedRestText } from '../rest.js';
+import { exName } from '../library.js';
 import { formatClock } from '../timer.js';
 import { cardioTotals } from '../cardio.js';
 import { GOALS } from '../profile.js';
@@ -178,13 +179,35 @@ export function renderSettings(root, section) {
         e.target.value = formatClock(v * 1000);
       },
     }));
+  // Saved per-exercise rest (1.19.2): what overrides the defaults, and one button to reset them all.
+  function savedRestsBlock() {
+    const list = store.savedRests();
+    const clock = (sec) => formatClock(sec * 1000);
+    if (!list.length) return h('p', { class: 'fine', id: 'saved-rests' }, 'No exercise has a saved rest yet.');
+    return h('div', { class: 'saved-rests', id: 'saved-rests' },
+      h('h3', { class: 'label' }, 'Saved for exercises'),
+      h('ul', { class: 'saved-rest-list' }, list.map((r) => h('li', {},
+        h('span', { class: 'sr-name' }, exName(r.name)),
+        h('span', { class: 'sr-times num' }, savedRestText(r, clock).replace(' before next exercise', ' before next'))))),
+      h('button', {
+        class: 'btn small soft', type: 'button', id: 'reset-saved-rests',
+        onclick: async () => {
+          const ok = await confirmDialog({ title: 'Reset all saved rest times?', message: `${list.length === 1 ? '1 exercise goes' : `${list.length} exercises go`} back to the defaults above. Logged workouts don’t change.`, confirmLabel: 'Reset all', danger: true });
+          if (!ok) return;
+          await store.resetAllSavedRests();
+          document.getElementById('saved-rests')?.replaceWith(savedRestsBlock());
+          toast('Saved rest times reset');
+        },
+      }, 'Reset all saved rest times'));
+  }
   const restCard = h('section', { class: 'card', id: 'rest', 'aria-labelledby': 'rest-h' },
     h('h2', { id: 'rest-h' }, 'Rest timer'),
     restRow('restCompound', 'Between sets: compound', 'squat, press, row, pull-up…', 10, 900),
     restRow('restIsolation', 'Between sets: isolation', 'curl, raise, extension…', 10, 900),
     restRow('restHeavyBonus', 'Extra for heavy sets', '5 reps or fewer', 0, 300),
     restRow('restBetweenExercises', 'Between exercises', 'after an exercise’s last set', 10, 900),
-    h('p', { class: 'fine' }, 'An exercise’s own rest (tap its rest time on the Day screen) wins over these. Its type is in the same menu. No rest after the final set of a workout.'));
+    h('p', { class: 'fine' }, 'Rest you set for an exercise (tap its rest time on the Day screen) is saved for that exercise and overrides these, with no extra for heavy sets. Its type is in the same menu. No rest after the final set of a workout.'),
+    savedRestsBlock());
 
   // ---- workout ----
   const workout = h('section', { class: 'card', id: 'workout', 'aria-labelledby': 'workout-h' },

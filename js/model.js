@@ -11,7 +11,7 @@ import { LIMITS, safeKey } from './importguard.js';
 import { normalizeCardio, migrateTreadmillMinutes, isCardioItem, normalizeCardioItem, cardioItem, addLegacyTreadmill } from './cardio.js';
 import { normalizeWarmup } from './warmup.js';
 
-export const APP_VERSION = '1.19.1'; // keep in sync with VERSION in sw.js (a test checks this)
+export const APP_VERSION = '1.19.2'; // keep in sync with VERSION in sw.js (a test checks this)
 export const SCHEMA_VERSION = 12;
 
 // Session types are data since v7 (js/types.js): ids are stable, names and colours are editable.
@@ -378,6 +378,10 @@ function normalizeExercise(raw) {
     target: normalizeTarget(raw.target),
     weightStep: normalizeStep(raw.weightStep),
     restSeconds: normalizeRest(raw.restSeconds),
+    // 1.19.2, optional: a rest for this workout only ("Remember for next time" off; rest.js), and the rest before the next exercise
+    ...(raw.restOnce === true ? { restOnce: true } : {}),
+    ...(normalizeRest(raw.restNext) != null ? { restNext: normalizeRest(raw.restNext) } : {}),
+    ...(raw.restNextOnce === true ? { restNextOnce: true } : {}),
     hintDismissed: raw.hintDismissed === true,
     note: cleanNote(raw.note),
     sets,

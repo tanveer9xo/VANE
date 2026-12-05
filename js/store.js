@@ -274,6 +274,38 @@ export async function setMechanic(name, mechanic) {
   return putRecord({ ...r, mechanic });
 }
 
+/** Rest saved for an exercise (1.19.2; rest.js): { restSeconds?, restNext? } from its catalog record, or null. */
+export function savedRestFor(name) {
+  const r = catalogRecord(name);
+  if (!r || (r.restSeconds == null && r.restNext == null)) return null;
+  return { ...(r.restSeconds != null ? { restSeconds: r.restSeconds } : {}), ...(r.restNext != null ? { restNext: r.restNext } : {}) };
+}
+
+/** Save (a number) or clear (null) an exercise's rest between sets and/or before the next exercise. */
+export async function setSavedRest(name, fields) {
+  const r = { ...(await ensureExercise(name)) };
+  for (const k of ['restSeconds', 'restNext']) {
+    if (!(k in fields)) continue;
+    if (fields[k] == null) delete r[k]; else r[k] = fields[k];
+  }
+  return putRecord(r);
+}
+
+/** Every exercise with a saved rest: [{ name, restSeconds?, restNext? }] by name. */
+export const savedRests = () => [...state.catalog.values()]
+  .filter((r) => r.restSeconds != null || r.restNext != null)
+  .map((r) => ({ name: r.name, ...savedRestFor(r.name) }))
+  .sort((a, b) => a.name.localeCompare(b.name));
+
+/** Settings → Rest timer → "Reset all saved rest times". */
+export async function resetAllSavedRests() {
+  for (const r of [...state.catalog.values()]) {
+    if (r.restSeconds == null && r.restNext == null) continue;
+    const { restSeconds, restNext, ...rest } = r; // eslint-disable-line no-unused-vars
+    await putRecord(rest);
+  }
+}
+
 /** "Create custom exercise": name, primary muscle, optional secondary, equipment, compound or isolation. */
 export async function createCustomExercise({ name, primary, secondary = null, equipment = null, mechanic = null }) {
   const clean = cleanName(name);

@@ -633,10 +633,10 @@ dialog::backdrop { background: var(--scrim); }
 body.on-timer .rest-bar { display: none; }
 .rt-progress { position: absolute; inset: auto 0 0 0; height: 4px; background: rgb(255 255 255 / 0.6); transform-origin: left; }
 .rt-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: 100%; padding: 0 10px; color: #fff; text-decoration: none; border-radius: 16px; }
-.rt-ic { width: 22px; height: 22px; }
+.rt-ic { width: 22px; height: 22px; flex: none; }
 .rt-label { display: flex; flex-direction: column; font-weight: 700; font-size: 0.875rem; min-width: 0; line-height: 1.2; }
 .rt-label small { font-weight: 600; font-size: 0.75rem; opacity: 0.9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rt-time { font-size: 1.25rem; margin-left: auto; }
+.rt-time { font-size: 1.25rem; margin-left: auto; flex: none; }
 .rt-actions { display: flex; gap: 6px; }
 .rt-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 48px; height: 44px; padding: 0 12px; border: 0; border-radius: var(--r-pill); background: rgb(255 255 255 / 0.2); color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; }
 .rt-btn .icon { width: 18px; height: 18px; }
@@ -1128,3 +1128,24 @@ html[data-framed] body { display: none !important; }
 .unit-row .seg { flex: none; }
 .unit-row .seg-btn { min-width: 64px; min-height: 44px; }
 .field-row .rest-input, .rest-input { flex: none; width: 5.5em; min-width: 0; text-align: center; }
+
+/* ---------- 1.19.2: saved rest per exercise ---------- */
+.rest-remember { min-height: 56px; }
+.rest-custom { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.rest-custom label { color: var(--sec); font-size: 0.875rem; font-weight: 600; }
+.rest-custom input { width: 88px; min-height: 44px; }
+.saved-rest { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--well); }
+.saved-rest p { margin: 0; flex: 1 1 160px; font-size: 0.875rem; font-weight: 600; }
+.saved-rests { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.saved-rests .label { margin: 4px 0 0; font-size: 0.9375rem; }
+.saved-rest-list { list-style: none; margin: 0; padding: 0; width: 100%; }
+.saved-rest-list li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 0.875rem; }
+.saved-rest-list .sr-name { font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
+.saved-rest-list .sr-times { color: var(--sec); text-align: right; }
+/* 1.19.2: −15 / +15 / Skip on the rest bar. Narrow phones: tighter buttons, Skip as its icon (its label stays for screen readers). */
+@media (max-width: 400px) {
+  .rt-actions { gap: 4px; }
+  .rt-btn { min-width: 44px; padding: 0 8px; }
+  .rt-main { gap: 8px; padding: 0 8px; }
+  .rt-skip-text { display: none; }
+}

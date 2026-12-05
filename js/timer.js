@@ -234,8 +234,10 @@ function renderBar() {
       h('span', { class: 'rt-label' }, paused ? 'Paused' : 'Rest', rest.label ? h('small', {}, rest.label) : null),
       h('span', { class: 'rt-time num' }, formatClock(remainingMs(rest)))),
     h('div', { class: 'rt-actions' },
+      // One-offs on this countdown only: never saved as the exercise's rest (1.19.2).
+      h('button', { class: 'rt-btn', 'aria-label': 'Take off 15 seconds', onclick: () => adjustRest(-15) }, '−15'),
       h('button', { class: 'rt-btn', 'aria-label': 'Add 15 seconds', onclick: () => adjustRest(15) }, '+15'),
-      h('button', { class: 'rt-btn skip', 'aria-label': 'Skip rest', onclick: stopRest }, icon('skip'), 'Skip')),
+      h('button', { class: 'rt-btn skip', 'aria-label': 'Skip rest', onclick: stopRest }, icon('skip'), h('span', { class: 'rt-skip-text' }, 'Skip'))),
     // Which rest this is and what's next ("Rest, set 3 of 4 · Next 20 × 8", "Next exercise: Lat Pulldown · 40 × 8")
     // gets its own full-width line (two at most), so it's never cut off on a narrow phone.
     upNext ? h('p', { class: 'rt-next num' }, upNext) : null);
