@@ -13,6 +13,7 @@ import { renderDay } from './views/day.js';
 import { renderProgress } from './views/progress.js';
 import { renderSettings } from './views/settings.js';
 import { renderPlanner } from './views/planner.js';
+import { renderProgram } from './views/program.js';
 import { renderTimer } from './views/timer.js';
 import { renderOnboarding } from './views/onboarding.js';
 import { renderProfile } from './views/profile.js';
@@ -67,6 +68,7 @@ async function route() {
   else if (name === 'settings' && args[0] === 'profile') cleanup = renderProfile(main);
   else if (name === 'settings' && args[0] === 'nutrition') cleanup = renderNutrition(main);
   else if (name === 'settings') cleanup = renderSettings(main, args[0]);
+  else if (name === 'plan' && args[0] === 'program') cleanup = renderProgram(main, args[1], args[2]);
   else if (name === 'plan') cleanup = renderPlanner(main);
   else if (name === 'timer') cleanup = renderTimer(main);
   else cleanup = renderCalendar(main, name === 'cal' ? args[0] : undefined);

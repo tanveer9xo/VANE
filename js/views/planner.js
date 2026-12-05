@@ -16,6 +16,7 @@ import { openExercisePicker } from './picker.js';
 import { activityFor, cardioItem, FIELDS as CARDIO_FIELDS } from '../cardio.js';
 import { GROUPS } from '../muscles.js';
 import { MAX_SPLITS, splitDaysText } from '../splits.js';
+import { LIFTS } from '../programs.js';
 import {
   pickerTypes, allTypes, typeById, typeName, typeColor, typeShort, PRESETS, PALETTE_KEYS, COLOR_NAMES, nextColor, autoShort, hasTemplate,
 } from '../types.js';
@@ -493,12 +494,20 @@ export function renderPlanner(root) {
     toast(archived ? `${t.name} archived` : `${t.name} deleted`);
   }
 
+  // ---------- programs (1.20): a 4-week progression per lift (programs.js) ----------
+  const programsCard = h('section', { class: 'card programs-card', id: 'programs', 'aria-labelledby': 'programs-h' },
+    h('h2', { id: 'programs-h' }, 'Programs'),
+    h('ul', { class: 'program-list' }, Object.values(LIFTS).map((l) => h('li', {},
+      h('a', { class: 'program-link', href: `#/plan/program/${l.id}`, dataset: { program: l.id } },
+        icon('up'), h('span', {}, h('strong', {}, `4-week ${l.name} progression`), h('small', {}, 'Top set and back-off sets, week by week')),
+        icon('chevR'))))));
+
   function drawAll() { drawSchedule(); drawTypes(); drawTemplates(); drawMySplits(); }
 
   drawAll();
   root.append(h('div', { class: 'view plan-view' },
     h('header', { class: 'topbar' }, h('h1', { tabindex: '-1' }, 'Planner')),
-    h('div', { class: 'stack' }, scheduleCard, typesCard, tplCard, h('div', { class: 'row-btns center' }, resetTemplates))));
+    h('div', { class: 'stack' }, scheduleCard, typesCard, tplCard, programsCard, h('div', { class: 'row-btns center' }, resetTemplates))));
 
   // Leaving the tab: make sure a pending edit is written.
   return async () => { if (saveTimer) { clearTimeout(saveTimer); await persist(); } };

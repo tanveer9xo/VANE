@@ -2613,6 +2613,213 @@ check(externalRequests.length === 0, `no network calls outside the app${external
   await ev(`Promise.all([import('./js/store.js'), import('./js/timer.js')]).then(async ([m, t]) => { t.stopRest(); await m.resetAllSavedRests(); for (const d of ['2026-11-13', '2026-11-27', '2026-10-02', ${J(TODAY)}]) if (m.getSession(d)) await m.deleteSession(d); return true; })`);
 }
 
+// ---------------- 1.20: 4-week Conventional Deadlift progression (Planner → Programs, Deadlift's ⋯ menu) ----------------
+{
+  const pgSeed = (kind) => ev(`Promise.all([import('./js/store.js'), import('./js/model.js'), import('./js/timer.js')]).then(async ([m, model, t]) => {
+    t.stopRest();
+    await m.saveProfile({ units: 'kg' }, { applySplit: false });
+    await m.saveSettings({ programs: {}, requireWarmup: false });
+    for (const d of ['2026-09-01', '2026-11-13', ${J(TODAY)}, '2026-11-24', '2026-11-25']) if (m.getSession(d)) await m.deleteSession(d);
+    const add = async (date, w, r) => { const s = model.newSession(date, m.state.settings, 'Lower'); s.exercises = [{ ...model.newExercise('Deadlift', [{ weight: w, reps: r }]), id: 'dl' + date }]; s.exercises[0].sets[0].done = true; await m.addSession(s); };
+    if (${J('__K__')} === 'recent') { await add('2026-09-01', 200, 3); await add('2026-11-13', 140, 5); }
+    if (${J('__K__')} === 'stale') await add('2026-09-01', 150, 3);
+    return true; })`.replaceAll('__K__', kind));
+  const pg = () => ev(`(()=>{
+    const rows = [...document.querySelectorAll('.pg-table tbody tr.pg-row')].map(r => [...r.querySelectorAll('th, td')].map(c => c.innerText.replace(/\\s+/g, ' ').trim()));
+    return { h1: document.querySelector('main h1')?.textContent, sub: document.querySelector('.pg-subtitle')?.textContent, e1rm: document.querySelector('#pg-e1rm')?.value,
+      note: document.querySelector('#pg-note')?.textContent ?? null, rows, total: document.querySelector('#pg-total')?.textContent,
+      bars: [...document.querySelectorAll('.pg-figure .bar-val')].map(t => t.textContent), rects: document.querySelectorAll('.pg-figure rect').length };
+  })()`);
+  const progOf = () => store('m.state.settings.programs');
+  const openProgram = async (hash = '#/plan/program/deadlift') => { await go('#/'); await go(hash); await sleep(200); };
+  const setE1 = async (v) => { await setValue('#pg-e1rm', String(v)); await sleep(400); };
+  await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+
+  // Entry: the Planner's Programs card.
+  await pgSeed('recent');
+  await go('#/'); await go('#/plan');
+  check(await exists('#programs a.program-link[href="#/plan/program/deadlift"]'), 'Planner → Programs: “4-week Conventional Deadlift progression”');
+  await click('#programs a.program-link');
+  await sleep(500);
+  let p = await pg();
+  check((await ev('location.hash')) === '#/plan/program/deadlift' && p.h1 === '4-week Conventional Deadlift progression' && p.sub === 'Loads are rounded to your plate step (2.5 kg).',
+    `the screen: “${p.h1}”, “${p.sub}”`);
+  check(await ev(`document.querySelector('.tabbar a[aria-current=page]')?.dataset.tab === 'plan'`), 'the Planner tab stays current');
+  // Prefill: the best of the last 8 weeks (140 × 5 = 163.3), not the older 200 × 3 (Sep).
+  check(p.e1rm === '163.3' && /^From your best in the last 8 weeks: 140 × 5 on 13 Nov \(est\. 163\.3 kg\)\.$/.test(p.note) && J(await progOf()) === '{}',
+    `prefill from the last 8 weeks (${p.e1rm}; “${p.note}”), nothing saved by looking`);
+  // The fixture: 160 kg, 15% drop.
+  await setE1(160);
+  p = await pg();
+  check(J(p.rows.map((r) => [r[1], r[2], r[3], r[4]])) === J([
+    ['132.5 1 × 3 · 83%', '112.5 3 × 4', '7.5', '1,747.5'], ['140 1 × 2 · 87%', '120 3 × 3', '8.0', '1,360'],
+    ['145 1 × 1 · 91%', '122.5 3 × 3', '8.5', '1,247.5'], ['120 1 × 2 · 75%', '102.5 2 × 3', '6.0', '855']]) && p.total === '5,210' && (await text('#pg-units')) === 'Loads and tonnage in kg.',
+    `160 kg, 15% drop: the table (${J(p.rows.map((r) => r.slice(1)))} total ${p.total})`);
+  check(J(p.rows.map((r) => r[0].replace(/ Last used$/, ''))) === J(['Week 1 Base', 'Week 2 Build', 'Week 3 Peak', 'Week 4 Deload']), 'weeks labelled Week 1 Base … Week 4 Deload');
+  check(p.rects === 8 && J(p.bars) === J(['132.5', '112.5', '140', '120', '145', '122.5', '120', '102.5']), `chart: two bars a week with their values (${J(p.bars)})`);
+  check(await ev(`(()=>{const f=document.querySelector('.pg-figure .chart-svg'); return f.getAttribute('role')==='img' && /week 1 Base, top set 132.5, back-off 112.5/.test(f.getAttribute('aria-label')) && /same numbers/.test(f.getAttribute('aria-label'))})()`),
+    'the chart has a text alternative and points to the table');
+  check(J(await ev(`[...document.querySelectorAll('.pg-legend li')].map(l => l.textContent)`)) === J(['Top set (solid)', 'Back-off (outlined)']), 'legend: solid vs outlined, not colour alone');
+  check(J(await ev(`[...document.querySelectorAll('.pg-table thead th')].map(t => t.textContent)`)) === J(['Week', 'Top set', 'Back-off', 'RPE', 'Tonnage']), 'table columns: Week, Top set, Back-off, RPE, Tonnage');
+  // 10% drop.
+  await click('input[name=pg-drop][value="0.1"]');
+  await sleep(400);
+  p = await pg();
+  check(J(p.rows.map((r) => r[2].split(' ')[0])) === J(['120', '125', '130', '107.5']) && J(p.rows.map((r) => r[4])) === J(['1,837.5', '1,405', '1,315', '885']) && p.total === '5,442.5',
+    `10% drop: back-offs 120/125/130/107.5, total ${p.total}`);
+  { const d = (await progOf()).deadlift; check(d.e1rm === 160 && d.drop === 0.1 && d.week === 0 && d.savedOn === TODAY && Object.keys(d).length === 4, `remembered: e1RM in kg, drop, week (${J(d)})`); }
+  // Stepper and slider move by the plate step.
+  await click('[data-fkey="pg-plus"]');
+  await sleep(300);
+  check((await ev(`document.querySelector('#pg-e1rm').value`)) === '162.5' && (await progOf()).deadlift.e1rm === 162.5, '+ adds one plate step (162.5 kg)');
+  await click('[data-fkey="pg-minus"]');
+  await sleep(300);
+  check(await ev(`(()=>{const s=document.querySelector('#pg-slider'); return s.min==='40' && s.max==='400' && s.step==='2.5' && s.value==='160' && s.getAttribute('aria-valuetext')==='160 kg'})()`), 'slider: 40–400 kg in plate steps, with a spoken value');
+  await setE1(500);
+  check((await ev(`document.querySelector('#pg-e1rm').value`)) === '160' && (await waitToast(/Enter 40 to 400 kg/)), 'out of range: refused with the range');
+  await openProgram();
+  check((await pg()).e1rm === '160' && (await ev(`document.querySelector('input[name=pg-drop]:checked').value`)) === '0.1', 'reopened: the saved e1RM and drop');
+
+  // Use this week on today (Fri, Upper: no Deadlift in the template, so it's added).
+  await click('[data-fkey="pg-use-1"]');
+  await sleep(700);
+  const sToday = await sessionOf(TODAY);
+  const dl = sToday?.exercises.find((e) => e.name === 'Deadlift');
+  check(!!dl && J(dl.sets.map((s) => [s.weight, s.reps, s.type, s.label, s.done])) === J([[132.5, 3, 'working', 'top', false], [120, 4, 'working', 'backoff', false], [120, 4, 'working', 'backoff', false], [120, 4, 'working', 'backoff', false]]),
+    `Use week 1 on today: Deadlift gets 1 top set + 3 back-off sets (${J(dl?.sets)})`);
+  // Whatever today's plan is by now (earlier sections change the week): its type and template, plus the Deadlift if added.
+  const planned = await ev(`Promise.all([import('./js/store.js'), import('./js/plan.js'), import('./js/model.js')]).then(([m, p, model]) => { const t = p.scheduledFor(${J(TODAY)}, m.state.schedule); const names = model.isTrainingType(t) ? p.templateFor(t, m.state.templates).map(i => i.name) : []; return { type: model.isTrainingType(t) ? t : null, names }; })`);
+  const expectNames = planned.names.some((n) => /^(deadlift|barbell deadlift|conventional deadlift)$/i.test(n)) ? planned.names : [...planned.names, 'Deadlift'];
+  check(dl?.note === 'Conventional Deadlift week 1 Base · top set 1 × 3 at 83%, RPE 7.5' && sToday.type === planned.type && J(sToday.exercises.map((e) => e.name)) === J(expectNames),
+    `the RPE target is on the exercise note; the day keeps its plan (${planned.type}: ${J(sToday?.exercises.map((e) => e.name))})`);
+  check((await progOf()).deadlift.week === 1 && (await ev(`document.querySelector('tr.pg-row.used')?.dataset.week`)) === '1' && (await waitToast(/Week 1 Base set on Fri 20 Nov/)), 'week 1 is remembered and marked “Last used”');
+  await shot('80-program');
+  // On the day: labels under the sets; the ⋯ menu links back here.
+  await go(`#/day/${TODAY}`);
+  await sleep(300);
+  const dlId = dl.id;
+  check(J(await ev(`[...document.querySelectorAll('[data-exid="${dlId}"] .set-label')].map(l => l.textContent)`)) === J(['Top set', 'Back-off', 'Back-off', 'Back-off']), 'the day shows “Top set” and “Back-off” under the sets');
+  check(/\(Top set\) done$/.test(await ev(`document.querySelector('[data-fkey="${dlId}:0:d"]').getAttribute('aria-label')`)), 'the tick names the label for screen readers');
+  await ev(`document.querySelector('[data-exid="${dlId}"]').scrollIntoView({ block: 'start' }); true`);
+  await sleep(200);
+  await shot('81-day-program-sets');
+  await ev(`[...document.querySelectorAll('[data-exid="${dlId}"] .ex-head button')].find(b => /options/i.test(b.getAttribute('aria-label') ?? ''))?.click(); true`);
+  await sleep(400);
+  check((await ev(`document.querySelector('dialog.sheet a[data-program="deadlift"]')?.getAttribute('href')`)) === `#/plan/program/deadlift/${TODAY}`, 'Deadlift ⋯ → “4-week progression” (for this day)');
+  await click('dialog.sheet a[data-program="deadlift"]');
+  await sleep(600);
+  check((await ev('location.hash')) === `#/plan/program/deadlift/${TODAY}` && (await ev(`document.querySelector('#pg-day').value`)) === TODAY
+    && (await ev(`document.querySelector('.program-view .topbar a').getAttribute('href')`)) === `#/day/${TODAY}`, 'opened from the day: that day chosen, Back returns to it');
+  // A ticked set is never overwritten.
+  const sT = await sessionOf(TODAY);
+  await ev(`import('./js/store.js').then(async (m) => { const s = m.getSession(${J(TODAY)}); s.exercises.find(e => e.name === 'Deadlift').sets[0].done = true; await m.saveNow(s); return true; })`);
+  await click('[data-fkey="pg-use-2"]');
+  check((await waitToast(/already has ticked sets/)) && (await sessionOf(TODAY)).exercises.find((e) => e.name === 'Deadlift').sets[0].weight === 132.5 && (await progOf()).deadlift.week === 1,
+    'a Deadlift with ticked sets is left alone (toast), week unchanged');
+  // Ticked: counts as a normal working set (set count and PR on the day).
+  await go(`#/day/${TODAY}`);
+  await sleep(300);
+  check(/^1\b/.test((await text('.hero-count')) ?? '') || (await text('.hero-count'))?.includes('1'), `the ticked top set counts as a working set (${await text('.hero-count')})`);
+  void sT;
+
+  // Week 4 on another day → the cycle card; re-estimate starts a new cycle from the 8-week best.
+  await openProgram();
+  await setValue('#pg-day', '2026-11-25');
+  await sleep(300);
+  await click('[data-fkey="pg-use-4"]');
+  await sleep(700);
+  const s25 = await sessionOf('2026-11-25');
+  check(J(s25?.exercises.find((e) => e.name === 'Deadlift')?.sets.map((s) => [s.weight, s.reps, s.label])) === J([[120, 2, 'top'], [107.5, 3, 'backoff'], [107.5, 3, 'backoff']]), 'week 4 on Wed 25 Nov: 1 × 2 at 120 kg + 2 × 3 at 107.5 kg');
+  check((await exists('.pg-cycle')) && /Re-estimate from your best logged lift: 163\.3 kg/.test(await text('.pg-cycle')), `after week 4: “${await text('.pg-cycle p')}”`);
+  await shot('82-program-cycle-done');
+  await click('[data-fkey="pg-new-cycle"]');
+  await sleep(500);
+  check(!(await exists('.pg-cycle')) && (await pg()).e1rm === '163.3' && (await progOf()).deadlift.week === 0, 'new cycle: e1RM re-estimated, week back to none');
+
+  // Stale: nothing in 8 weeks → 90% of the older best, with the note; Calibrate sets it from one set.
+  await pgSeed('stale');
+  await openProgram();
+  p = await pg();
+  const staleNote = "Your best was 165 kg on 1 Sept. Starting at 90% because it's been a while. Do one set of 3-5 at RPE 7-8 and tap 'Calibrate' to set it from that.";
+  const staleNoteAlt = staleNote.replace('1 Sept', '1 Sep');
+  check(p.e1rm === '148.5' && (p.note === staleNote || p.note === staleNoteAlt) && (await ev(`document.querySelector('#pg-note').classList.contains('warn')`)), `stale: 90% of 165 = 148.5, with the note (“${p.note}”)`);
+  await shot('83-program-stale');
+  await click('[data-fkey="pg-calibrate"]');
+  await sleep(400);
+  check((await exists('dialog.sheet #cal-w')) && (await ev('document.activeElement?.id')) === 'cal-w', 'Calibrate: weight and reps, focused on weight');
+  await setValue('#cal-w', '140');
+  await setValue('#cal-r', '0');
+  await click('dialog.sheet button[type=submit]');
+  await sleep(250);
+  check(/reps \(1 to 12\)/.test(await text('#cal-err')), 'Calibrate refuses 0 reps');
+  await setValue('#cal-r', '5');
+  await click('dialog.sheet button[type=submit]');
+  await sleep(600);
+  p = await pg();
+  check(p.e1rm === '163.3' && p.note === 'Set from your calibration set.' && Math.abs((await progOf()).deadlift.e1rm - 163.3333) < 1e-3, `Calibrate 140 × 5 → 140 × (1 + 5/30) = 163.3 kg (${p.e1rm})`);
+  // Nothing logged: 100 kg, said so.
+  await pgSeed('none');
+  await openProgram();
+  p = await pg();
+  check(p.e1rm === '100' && /Nothing logged yet, so it starts at 100 kg/.test(p.note), `nothing logged: 100 kg (“${p.note}”)`);
+
+  // lb: 5 lb steps; stored values stay kg.
+  await ev(`import('./js/store.js').then(async (m) => { await m.saveProfile({ units: 'lb' }, { applySplit: false }); await m.saveSettings({ programs: { deadlift: { e1rm: 160, drop: 0.15, week: 0, savedOn: ${J(TODAY)} } } }); return true; })`);
+  await openProgram();
+  p = await pg();
+  check(p.sub === 'Loads are rounded to your plate step (5 lb).' && p.e1rm === '352.7' && J(p.rows.map((r) => r[1].split(' ')[0])) === J(['295', '305', '320', '265']) && J(p.rows.map((r) => r[2].split(' ')[0])) === J(['250', '260', '270', '225']) && (await text('#pg-units')) === 'Loads and tonnage in lb.',
+    `lb: 160 kg = 352.7 lb → tops 295/305/320/265, back-offs 250/260/270/225 (${J(p.rows.map((r) => r.slice(1, 3)))})`);
+  await click('[data-fkey="pg-plus"]');
+  await sleep(300);
+  check((await ev(`document.querySelector('#pg-e1rm').value`)) === '355' && Math.abs((await progOf()).deadlift.e1rm - 355 * 0.45359237) < 1e-3, '+ in lb: 355 lb, stored as kg');
+  await click('[data-fkey="pg-minus"]');
+  await sleep(300);
+  check((await ev(`document.querySelector('#pg-e1rm').value`)) === '350', '− from 355 lb: 350 lb');
+  await setE1(352.7);
+  await click('[data-fkey="pg-use-1"]');
+  await sleep(700);
+  const lbSets = (await sessionOf(TODAY))?.exercises.find((e) => e.name === 'Deadlift')?.sets;
+  const kgOf = (lbv) => Math.round(lbv * 0.45359237 * 10000) / 10000;
+  check(J(lbSets?.map((s) => s.weight)) === J([kgOf(295), kgOf(250), kgOf(250), kgOf(250)]) && (await ev(`document.querySelector('[data-fkey="pg-use-1"]') !== null`)),
+    `lb: Use week 1 writes 295 lb / 250 lb as kg (${J(lbSets?.map((s) => s.weight))})`);
+  await ev(`import('./js/store.js').then(async (m) => { await m.saveProfile({ units: 'kg' }, { applySplit: false }); return true; })`);
+
+  // 320 / 360 / 412 px: nothing spills, controls ≥ 44 px, the table fits its card, no animation running.
+  await pgSeed('recent');
+  for (const width of [320, 360, 412]) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 780, deviceScaleFactor: 2, mobile: true });
+    await openProgram();
+    await setE1(160);
+    const over = await overflowing();
+    const small = await ev(`[...document.querySelectorAll('.program-view button, .program-view a[href], .program-view input, .pg-drop')].filter(b => b.offsetParent && b.getBoundingClientRect().height < 44 && !b.matches('input[type=radio]')).map(b => b.className || b.tagName)`);
+    const tableFits = await ev(`(()=>{const t=document.querySelector('.pg-table'), c=t.closest('.card'); return t.getBoundingClientRect().right <= c.getBoundingClientRect().right + 0.5})()`);
+    const svgFits = await ev(`(()=>{const s=document.querySelector('.pg-figure svg'), c=s.closest('.card'); return s.getBoundingClientRect().right <= c.getBoundingClientRect().right + 0.5})()`);
+    check((await ev('document.documentElement.scrollWidth <= innerWidth')) && over.length === 0 && small.length === 0 && tableFits && svgFits,
+      `${width} px program: nothing spills, controls ≥ 44 px, chart and table fit${over.length ? ` (${J(over)})` : ''}${small.length ? ` (small: ${J(small.slice(0, 4))})` : ''}`);
+    await shot(`80-program-${width}`);
+    await ev(`document.querySelector('.pg-chart').scrollIntoView({ block: 'start' }); true`);
+    await sleep(150);
+    await shot(`80-program-chart-${width}`);
+    await ev(`document.querySelector('.pg-table-card').scrollIntoView({ block: 'start' }); true`);
+    await sleep(150);
+    await shot(`80-program-table-${width}`);
+  }
+  await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+  // Keyboard and reduced motion: every control is reachable, nothing animates.
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: THEME }, { name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await openProgram();
+  check(await ev(`[...document.querySelectorAll('.program-view button, .program-view input, .program-view a[href]')].every(e => e.tabIndex >= 0 && !e.closest('[aria-hidden=true]'))`), 'keyboard: every control is in the tab order');
+  check(await ev(`document.getAnimations().length === 0`), 'reduced motion: nothing animates');
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: THEME }] });
+  // Unknown lift: a clear screen, not a crash.
+  await openProgram('#/plan/program/squat');
+  check((await text('main h1')) === 'Program not found', 'an unknown lift: “Program not found”');
+  // Backups carry the program settings.
+  const bk = await ev(`import('./js/store.js').then(async (m) => { await m.saveSettings({ programs: { deadlift: { e1rm: 150, drop: 0.15, week: 2, savedOn: ${J(TODAY)} } } }); return JSON.parse(JSON.stringify(m.exportPayload())).settings?.programs ?? null; })`);
+  check(J(bk) === J({ deadlift: { e1rm: 150, drop: 0.15, week: 2, savedOn: TODAY } }), `the backup carries settings.programs (${J(bk)})`);
+  await ev(`import('./js/store.js').then(async (m) => { await m.saveSettings({ programs: {} }); for (const d of ['2026-09-01', '2026-11-13', ${J(TODAY)}, '2026-11-24', '2026-11-25']) if (m.getSession(d)) await m.deleteSession(d); return true; })`);
+}
+
 // ---------------- home-screen icon (a preview page: the real launcher draws the installed icon) ----------------
 // The app's service worker answers every navigation with the app shell, so bypass it for this page.
 await go('#/');
