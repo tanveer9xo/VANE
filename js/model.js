@@ -10,9 +10,9 @@ import { normalizeSplits } from './splits.js';
 import { LIMITS, safeKey } from './importguard.js';
 import { normalizeCardio, migrateTreadmillMinutes, isCardioItem, normalizeCardioItem, cardioItem, addLegacyTreadmill } from './cardio.js';
 import { normalizeWarmup } from './warmup.js';
-import { normalizePrograms } from './programdata.js';
+import { normalizePrograms, normalizeProgramMark } from './programdata.js';
 
-export const APP_VERSION = '1.20.0'; // keep in sync with VERSION in sw.js (a test checks this)
+export const APP_VERSION = '1.20.1'; // keep in sync with VERSION in sw.js (a test checks this)
 export const SCHEMA_VERSION = 12;
 
 // Session types are data since v7 (js/types.js): ids are stable, names and colours are editable.
@@ -59,7 +59,7 @@ export const DEFAULT_SETTINGS = {
   muscleTarget: 10, // weekly sets per muscle group (body map), unless muscleTargets has its own number
   muscleTargets: {}, // { 'Chest': 12, … } per-group weekly targets
   measureSites: [...DEFAULT_TRACKED], // body measurement sites shown on the Body tab (measure.js GROUPS)
-  programs: {}, // 1.20: { deadlift: { e1rm: kg, drop, week, savedOn } } per lift (programdata.js); empty = never opened
+  programs: {}, // 1.20: { deadlift: { e1rm: kg, drop, week, savedOn } } per lift, plus the follow fields (1.20.1, follow.js); empty = never opened
 };
 
 // Optional one-tap reasons for a skipped planned day (on-device only, never required).
@@ -357,6 +357,16 @@ export function isSessionEmpty(s, settings = DEFAULT_SETTINGS) {
   return !s.type && s.exercises.length === 0 && !s.notes.trim();
 }
 
+const normalizeSets = (raw) => (Array.isArray(raw)
+  ? raw.slice(0, LIMITS.setsPerExercise).map((s) => ({
+    weight: parseWeight(s?.weight),
+    reps: parseReps(s?.reps),
+    done: s?.done !== false,
+    type: SET_TYPES.includes(s?.type) ? s.type : 'working',
+    ...(Object.hasOwn(SET_LABELS, s?.label ?? '') ? { label: s.label } : {}),
+  }))
+  : []);
+
 function normalizeExercise(raw) {
   const name = cleanName(raw?.name);
   if (!name) return null;
@@ -368,15 +378,7 @@ function normalizeExercise(raw) {
       cardio: normalizeCardio(raw.cardio),
     };
   }
-  const sets = Array.isArray(raw.sets)
-    ? raw.sets.slice(0, LIMITS.setsPerExercise).map((s) => ({
-      weight: parseWeight(s?.weight),
-      reps: parseReps(s?.reps),
-      done: s?.done !== false,
-      type: SET_TYPES.includes(s?.type) ? s.type : 'working',
-      ...(Object.hasOwn(SET_LABELS, s?.label ?? '') ? { label: s.label } : {}),
-    }))
-    : [];
+  const program = normalizeProgramMark(raw.program, normalizeSets, cleanNote);
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : uid(),
     name,
@@ -389,7 +391,8 @@ function normalizeExercise(raw) {
     ...(raw.restNextOnce === true ? { restNextOnce: true } : {}),
     hintDismissed: raw.hintDismissed === true,
     note: cleanNote(raw.note),
-    sets,
+    sets: normalizeSets(raw.sets),
+    ...(program ? { program } : {}), // 1.20.1, optional: a followed program's week is on it (follow.js)
   };
 }
 

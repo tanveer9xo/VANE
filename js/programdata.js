@@ -44,8 +44,46 @@ export function normalizePrograms(raw) {
       drop: DROPS.some((d) => d.value === p.drop) ? p.drop : DEFAULT_DROP,
       week: Number.isInteger(p.week) && p.week >= 0 && p.week <= liftById(id).weeks.length ? p.week : 0,
       ...(isValidISODate(p.savedOn) ? { savedOn: p.savedOn } : {}),
+      ...followFields(p, liftById(id)),
     };
   }
   return out;
+}
+
+const isWeek = (lift, n) => Number.isInteger(n) && n >= 1 && n <= lift.weeks.length;
+const isRun = (n) => Number.isSafeInteger(n) && n > 0;
+const MAX_DONE = 60;
+
+/** "Follow this program" (1.20.1, follow.js): all optional. Without a usable week and run it isn't being followed. */
+function followFields(p, lift) {
+  if (!isRun(p.run)) return {};
+  const on = p.following === true && isWeek(lift, p.current);
+  const done = (Array.isArray(p.done) ? p.done : []).filter((d) => d && isWeek(lift, d.week) && isValidISODate(d.on) && isRun(d.run))
+    .slice(-MAX_DONE).map(({ week, on: day, run }) => ({ week, on: day, run }));
+  if (!on && !done.length) return {};
+  return {
+    ...(on ? { following: true, current: p.current } : {}),
+    ...(on && isValidISODate(p.appliedOn) ? { appliedOn: p.appliedOn } : {}),
+    ...(done.length ? { done } : {}),
+    ...(on && p.repeat === true ? { repeat: true } : {}),
+    run: p.run,
+  };
+}
+
+/**
+ * The mark on an exercise the program filled (follow.js), cleaned, or null. `cleanSets` and `cleanNote` come from
+ * model.js (no import cycle). The sets to restore are never ticked.
+ */
+export function normalizeProgramMark(raw, cleanSets, cleanNote) {
+  const lift = typeof raw?.lift === 'string' ? liftById(raw.lift) : null;
+  if (!lift || !isWeek(lift, raw.week) || !isRun(raw.run)) return null;
+  const mark = { lift: lift.id, week: raw.week, run: raw.run };
+  if (raw.off === true) return { ...mark, off: true };
+  const load = (a, n) => Array.isArray(a) && a.length === n && a[0] > 0 && a[0] < 10000 && a.slice(1).every((x) => Number.isInteger(x) && x > 0 && x <= 100);
+  if (!load(raw.top, 2) || !load(raw.back, 3) || !Array.isArray(raw.before?.sets)) return null;
+  return {
+    ...mark, top: raw.top.map(Number), back: raw.back.map(Number),
+    before: { sets: cleanSets(raw.before.sets).map((s) => ({ ...s, done: false })), note: cleanNote(raw.before.note) },
+  };
 }
 

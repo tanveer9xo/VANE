@@ -125,7 +125,7 @@ test('CSP: strict meta tag, no inline script or style in the page', () => {
 });
 
 test('code: no eval, no string timers, no HTML sinks fed with data; external links don’t leak', () => {
-  const files = ['js/ui.js', 'js/app.js', 'js/pwa.js', 'js/store.js', 'js/views/settings.js', 'js/views/day.js', 'js/views/planner.js', 'js/views/body.js', 'js/views/nutrition.js', 'js/views/program.js', 'js/programs.js', 'js/programdata.js'];
+  const files = ['js/ui.js', 'js/app.js', 'js/pwa.js', 'js/store.js', 'js/views/settings.js', 'js/views/day.js', 'js/views/planner.js', 'js/views/body.js', 'js/views/nutrition.js', 'js/views/program.js', 'js/programs.js', 'js/programdata.js', 'js/follow.js'];
   for (const f of files) {
     const src = read(f);
     assert.doesNotMatch(src, /\beval\(|new Function\(|document\.write|insertAdjacentHTML|outerHTML/, f);

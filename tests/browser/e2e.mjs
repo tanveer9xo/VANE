@@ -2820,6 +2820,255 @@ check(externalRequests.length === 0, `no network calls outside the app${external
   await ev(`import('./js/store.js').then(async (m) => { await m.saveSettings({ programs: {} }); for (const d of ['2026-09-01', '2026-11-13', ${J(TODAY)}, '2026-11-24', '2026-11-25']) if (m.getSession(d)) await m.deleteSession(d); return true; })`);
 }
 
+// ---------------- 1.20.1: "Follow this program": the week goes on the next Deadlift day by itself ----------------
+{
+  const [SAT, SAT2, MON] = ['2026-11-21', '2026-11-28', '2026-11-23'];
+  const DB_DL = 'Stiff-Legged Dumbbell Deadlift';
+  /** The default plan (Deadlift on Saturdays), one Deadlift logged on 13 Nov (4 × 100 × 4), the given program. */
+  const fwSeed = (program = { e1rm: 160, drop: 0.15, week: 0, savedOn: TODAY }) => ev(`Promise.all([import('./js/store.js'), import('./js/model.js'), import('./js/timer.js')]).then(async ([m, model, t]) => {
+    t.stopRest();
+    await m.saveProfile({ units: 'kg' }, { applySplit: false });
+    await m.saveSettings({ programs: {}, requireWarmup: false });
+    await m.saveWeek(model.DEFAULT_WEEK);
+    await m.saveTemplates(model.DEFAULT_TEMPLATES);
+    for (const s of m.allSessions()) if (s.date >= ${J(TODAY)} || s.exercises.some(e => /deadlift/i.test(e.name))) await m.deleteSession(s.date);
+    const s = model.newSession('2026-11-13', m.state.settings, 'Lower');
+    s.exercises = [model.newExercise('Deadlift', Array.from({ length: 4 }, () => ({ weight: 100, reps: 4 })))];
+    s.exercises[0].sets.forEach(x => { x.done = true; });
+    s.finishedAt = Date.now();
+    await m.addSession(s);
+    await m.saveSettings({ programs: ${J(program ? { deadlift: program } : {})} });
+    return true; })`);
+  const prog = () => store('m.state.settings.programs.deadlift');
+  const dlOn = async (date) => (await sessionOf(date))?.exercises.find((e) => e.name === 'Deadlift') ?? null;
+  const openProgram = async () => { await go('#/'); await go('#/plan/program/deadlift'); await sleep(200); };
+  const openDay = async (date) => { await go('#/'); await go(`#/day/${date}`); await sleep(200); };
+  const status = () => text('#pg-follow-status');
+  const planStatus = async () => { await go('#/'); await go('#/plan'); await sleep(200); return text('#programs .program-status'); };
+  const follow = async () => { await openProgram(); await click('#pg-follow'); await sleep(500); };
+  /** The Deadlift card as shown: its weights and reps, set labels, notice, suggestion and targets. */
+  const card = () => ev(`(()=>{
+    const c = [...document.querySelectorAll('.day-view .ex')].find(x => x.querySelector('.ex-name').textContent === 'Deadlift');
+    if (!c) return null;
+    const n = c.querySelector('.program-notice'); const u = c.querySelector('.program-undo');
+    return { id: c.dataset.exid, sets: [...c.querySelectorAll('.set-row')].map(r => [...r.querySelectorAll('.num-input')].map(i => Number(i.value))), labels: [...c.querySelectorAll('.set-label')].map(l => l.textContent),
+      notice: n ? n.querySelector('p').textContent : null, undo: !!u && !u.hidden, hint: c.querySelector('.hint')?.innerText ?? null, targets: [...c.querySelectorAll('.set-target')].map(t => t.textContent), volume: c.querySelector('.vol-line')?.textContent ?? '' };
+  })()`);
+  const W1 = J([[132.5, 3], [112.5, 4], [112.5, 4], [112.5, 4]]);
+  await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+
+  // Off: the usual suggestion, nothing applied.
+  await fwSeed();
+  check((await planStatus()) === 'Not following', 'Planner → Programs: “Not following”');
+  await openDay(SAT);
+  let c = await card();
+  check(c.notice === null && /Aim for \+1 rep at 100 kg/.test(c.hint ?? ''), `not following: no week on the day, the usual suggestion (“${c.hint}”)`);
+
+  // On.
+  await openProgram();
+  check((await status()) === 'Not following' && !(await ev(`document.querySelector('#pg-follow').checked`)) && !(await exists('[data-fkey="pg-stop"]')) && (await exists('.pg-use')), 'the program screen: the switch is off, weeks can be placed by hand');
+  await click('#pg-follow');
+  await sleep(500);
+  check((await status()) === 'Following - Week 1 of 4 - applies on Sat 21 Nov' && (await ev(`document.querySelector('#pg-follow').checked`)), `Follow on: “${await status()}”`);
+  check(J(await ev(`[...document.querySelectorAll('.pg-controls-row button')].map(b => [b.textContent, b.disabled])`)) === J([['Repeat this week', false], ['Skip to next week', false], ['Go back a week', true], ['Stop following', false]]), 'controls: Repeat, Skip, Go back (not from Week 1), Stop following');
+  check(!(await exists('.pg-use')) && (await text('tr.pg-row.used .pg-tag')) === 'This week', 'while following: no “Use this week” buttons, Week 1 marked “This week”');
+  check((await planStatus()) === 'Following - Week 1 of 4 - applies on Sat 21 Nov', 'the Planner shows the same status');
+
+  // The next Deadlift day only, and nothing is saved by looking.
+  await openDay(SAT);
+  c = await card();
+  check(J(c.sets) === W1 && J(c.labels) === J(['Top set', 'Back-off', 'Back-off', 'Back-off']) && c.notice === 'Week 1 applied from your program.' && c.undo, `Sat 21 Nov: Week 1 with the notice and Undo (${J(c.sets)}, “${c.notice}”)`);
+  check(c.hint === null && (await text(`[data-exid="${c.id}"] .ex-sub`)) === '4 sets', 'no “Aim for +1 rep” and no template target (3 sets, 3 to 5 reps) on the program card');
+  check(/week 1 Base · top set 1 × 3 at 83%, RPE 7\.5/.test((await text(`[data-exid="${c.id}"] .ex-note`)) ?? ''), 'the RPE note is on the card');
+  await openDay(SAT2);
+  check((await card()).notice === null, 'Sat 28 Nov: not applied (one day only)');
+  check((await sessionOf(SAT)) === null && (await sessionOf(SAT2)) === null, 'opening the days saved nothing');
+
+  // Your edits stay, also after the app is opened again.
+  await openDay(SAT);
+  c = await card();
+  await click(`[data-fkey="${c.id}:0:w+"]`);
+  await sleep(500);
+  await send('Page.reload');
+  await sleep(1800);
+  await openDay(SAT);
+  check(J((await card()).sets[0]) === J([135, 3]) && (await card()).notice === 'Week 1 applied from your program.', `your edit (135 kg) is kept after reopening the app (${J((await card()).sets[0])})`);
+  // Undo.
+  c = await card();
+  await click('.program-undo');
+  await sleep(500);
+  check(J((await card()).sets) === J([[100, 4], [100, 4], [100, 4]]) && (await card()).notice === null && (await waitToast(/Undone\. Week 1 moves to Sat 28 Nov\./)), `Undo: the sets from before are back (${J((await card()).sets)})`);
+  check(/Aim for \+1 rep/.test((await card()).hint ?? ''), 'and the usual suggestion with them');
+  await openDay(SAT);
+  check((await card()).notice === null && (await planStatus()) === 'Following - Week 1 of 4 - applies on Sat 28 Nov', 'an undone day stays undone; the week moves to the next Deadlift');
+
+  // A Deadlift added to today gets the week at once; the later day doesn't keep it. A dumbbell deadlift is left alone.
+  await fwSeed();
+  await ev(`Promise.all([import('./js/store.js'), import('./js/model.js')]).then(async ([m, model]) => {
+    await m.setSavedRest('Deadlift', { restSeconds: 240 });
+    const s = model.newSession(${J(TODAY)}, m.state.settings, 'Upper');
+    s.exercises = [model.newExercise(${J(DB_DL)}, [{ weight: 30, reps: 10 }])];
+    await m.addSession(s); return true; })`);
+  await follow();
+  await openDay(TODAY);
+  await click('[data-fkey="add-exercise"]');
+  await sleep(500);
+  await setValue('dialog input[type=search]', 'deadlift');
+  await sleep(400);
+  await click('.picker-opt[data-key="deadlift"] .opt-main, .picker-opt[data-key="deadlift"]');
+  await sleep(800);
+  c = await card();
+  check(!!c && J(c.sets) === W1 && c.notice === 'Week 1 applied from your program.', `a Deadlift added to today gets Week 1 (${J(c?.sets)})`);
+  check(J(c?.targets) === J(['Target 132.5 × 3', 'Target 112.5 × 4', 'Target 112.5 × 4', 'Target 112.5 × 4']), `the targets are the program’s (${J(c?.targets)})`);
+  check((await text(`[data-fkey="${c.id}:rest"] .num`)) === '4:00', 'your saved rest for Deadlift (4:00) is kept');
+  const db = await ev(`(()=>{ const x = [...document.querySelectorAll('.day-view .ex')].find(e => e.querySelector('.ex-name').textContent !== 'Deadlift'); return { name: x.querySelector('.ex-name').textContent, rows: x.querySelectorAll('.set-row').length, notice: !!x.querySelector('.program-notice') }; })()`);
+  check(/\bDB\b/.test(db.name) && !/Dumbbell/.test(db.name) && db.rows === 1 && !db.notice, `the dumbbell deadlift keeps its short label and its own sets (${J(db)})`);
+  await openDay(SAT);
+  check((await card()).notice === null, 'Saturday is a normal day again');
+
+  // Ticked sets, the top set, moving on.
+  await openDay(TODAY);
+  c = await card();
+  await click(`[data-fkey="${c.id}:0:d"]`);
+  await sleep(400);
+  check(!(await card()).undo && (await card()).notice === 'Week 1 applied from your program.', 'once a set is ticked there is no Undo (nothing logged is removed)');
+  check((await planStatus()) === 'Following - Week 1 of 4 - applies on Fri 20 Nov', 'mid-workout the week stays on today');
+  await openDay(TODAY);
+  for (const i of [1, 2, 3]) { await click(`[data-fkey="${c.id}:${i}:d"]`); await sleep(150); }
+  await sleep(600);
+  check(/Volume PR/.test((await card()).volume), `the Volume PR flag works on a followed week (“${(await card()).volume}”)`);
+  await click('.finish-btn');
+  await sleep(400);
+  await click('dialog.sheet button[type=submit]');
+  await sleep(700);
+  const trained = await dlOn(TODAY);
+  check((await planStatus()) === 'Following - Week 2 of 4 - applies on Sat 21 Nov', 'top set ticked and workout finished: Week 2, on the next Deadlift day');
+  check(J((await dlOn(TODAY)).sets) === J(trained.sets) && trained.sets.every((s) => s.done), 'the ticked sets are untouched');
+  await openDay(SAT);
+  check(J((await card()).sets) === J([[140, 2], [120, 3], [120, 3], [120, 3]]) && (await card()).notice === 'Week 2 applied from your program.', 'Saturday now has Week 2');
+
+  // The Deadlift moves with the plan.
+  await go('#/'); await go('#/plan');
+  await setValue('#sched-sat', 'Push');
+  await setValue('#sched-mon', 'Lower');
+  await sleep(500);
+  check((await text('#programs .program-status')) === 'Following - Week 2 of 4 - applies on Mon 23 Nov', `Lower moved to Monday: the status follows at once (“${await text('#programs .program-status')}”)`);
+  await openDay(MON);
+  check((await card()).notice === 'Week 2 applied from your program.', 'and Monday has Week 2');
+
+  // Controls.
+  await openProgram();
+  check(J(await ev(`[...document.querySelectorAll('tr.pg-row')].map(r => r.querySelector('.pg-tag')?.textContent ?? '')`)) === J(['Done', 'This week', '', '']), 'the table marks Week 1 Done and Week 2 This week');
+  await click('[data-fkey="pg-skip"]');
+  await sleep(400);
+  check(/Week 3 of 4/.test(await status()), 'Skip to next week');
+  await click('[data-fkey="pg-back"]');
+  await sleep(400);
+  check(/Week 2 of 4/.test(await status()), 'Go back a week');
+  await click('[data-fkey="pg-repeat"]');
+  await sleep(400);
+  check((await ev(`document.querySelector('[data-fkey="pg-repeat"]').getAttribute('aria-pressed')`)) === 'true' && /Week 2 is repeated/.test(await text('#pg-repeat-note')) && (await prog()).repeat === true, 'Repeat this week: on, and says what it does');
+  await click('[data-fkey="pg-stop"]');
+  await sleep(400);
+  check((await status()) === 'Not following' && (await exists('.pg-use')) && !(await prog()).following, 'Stop following');
+  await openDay(MON);
+  check((await card()).notice === null, 'after stopping the planned day is a normal day');
+
+  // Week 4 → Cycle done → a new cycle.
+  await fwSeed();
+  await follow();
+  for (let i = 0; i < 3; i++) { await click('[data-fkey="pg-skip"]'); await sleep(300); }
+  check(/Week 4 of 4/.test(await status()) && (await ev(`document.querySelector('[data-fkey="pg-skip"]').disabled`)) && !(await exists('.pg-cycle')), 'Week 4: nothing to skip to, the cycle isn’t done yet');
+  await ev(`Promise.all([import('./js/store.js'), import('./js/model.js')]).then(async ([m, model]) => { const s = model.newSession(${J(TODAY)}, m.state.settings, 'Lower'); s.exercises = [model.newExercise('Deadlift', [{ weight: 100, reps: 5 }])]; await m.addSession(s); return true; })`);
+  await openDay(TODAY);
+  c = await card();
+  check(J(c.sets) === J([[120, 2], [102.5, 3], [102.5, 3]]), `a day saved earlier gets the week when it’s opened (${J(c.sets)})`);
+  await click(`[data-fkey="${c.id}:0:d"]`);
+  await sleep(300);
+  await click('.finish-btn');
+  await sleep(400);
+  await click('dialog.sheet button[type=submit]');
+  await sleep(600);
+  await openProgram();
+  check((await exists('.pg-cycle')) && (await status()) === 'Not following' && (await prog()).week === 4, 'Week 4’s top set done (back-offs not): “Cycle done”, following stopped');
+  await shot('84-follow-cycle-done');
+  await click('[data-fkey="pg-new-cycle"]');
+  await sleep(600);
+  check(!(await exists('.pg-cycle')) && (await status()) === 'Following - Week 1 of 4 - applies on Sat 21 Nov' && Math.abs((await prog()).e1rm - 128) < 0.01, `a new cycle: e1RM re-estimated (120 × 2 → 128 kg), followed from Week 1 (${J(await prog())})`);
+
+  // A stale e1RM is never used silently.
+  await fwSeed({ e1rm: 160, drop: 0.15, week: 0, savedOn: '2026-09-01' });
+  await follow();
+  check((await exists('#pg-check')) && /over 8 weeks ago/.test(await text('#pg-check')) && !(await prog()).following, 'a stale e1RM: asks first');
+  await clickText('dialog.sheet .sheet-head button', 'Close');
+  await sleep(400);
+  check(!(await ev(`document.querySelector('#pg-follow').checked`)) && !(await prog()).following, 'closed: still off');
+  await click('#pg-follow');
+  await sleep(400);
+  await click('[data-fkey="pg-check-calibrate"]');
+  await sleep(500);
+  await setValue('#cal-w', '150');
+  await setValue('#cal-r', '3');
+  await click('dialog.sheet button[type=submit]');
+  await sleep(700);
+  check((await prog()).following === true && (await prog()).e1rm === 165 && (await prog()).savedOn === TODAY, 'Calibrate first: 150 × 3 → 165 kg, then it starts');
+
+  // Backups: following and Undo survive export and import; a 1.20.0 file still imports.
+  await fwSeed();
+  await ev(`Promise.all([import('./js/store.js'), import('./js/model.js')]).then(async ([m, model]) => { const s = model.newSession(${J(SAT)}, m.state.settings, 'Lower'); s.exercises = [model.newExercise('Deadlift', [{ weight: 90, reps: 5 }])]; await m.addSession(s); return true; })`);
+  await follow();
+  const before = { p: await prog(), dl: await dlOn(SAT) };
+  const io = await ev(`import('./js/store.js').then(async (m) => {
+    const file = JSON.parse(JSON.stringify(m.exportPayload()));
+    await m.importData(m.migrateBackup(file), 'replace');
+    const back = { p: m.state.settings.programs.deadlift, dl: m.getSession(${J(SAT)}).exercises[0] };
+    const old = structuredClone(file);
+    old.appVersion = '1.20.0';
+    old.settings.programs = { deadlift: { e1rm: 150, drop: 0.1, week: 2, savedOn: ${J(TODAY)} } };
+    old.sessions.forEach(s => s.exercises.forEach(e => { delete e.program; }));
+    return { back, old }; })`);
+  check(before.p.following && before.dl.program?.before.sets[0].weight === 90 && J(io.back) === J(before), 'export → import: the program and the day’s mark come back exactly');
+  await openDay(SAT);
+  await click('.program-undo');
+  await sleep(500);
+  check(J((await card()).sets) === J([[90, 5]]), 'Undo still works after the import');
+  await ev(`import('./js/store.js').then(async (m) => { await m.importData(m.migrateBackup(${J(io.old)}), 'replace'); return true; })`);
+  check((await planStatus()) === 'Not following' && (await prog()).week === 2 && (await prog()).e1rm === 150, 'a 1.20.0 file imports as it was: not following');
+
+  // 320 / 360 / 412 px: the follow card, the notice and the status line fit; controls ≥ 44 px.
+  await fwSeed();
+  await follow();
+  await click('[data-fkey="pg-skip"]');
+  await sleep(300);
+  for (const width of [320, 360, 412]) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 780, deviceScaleFactor: 2, mobile: true });
+    const fits = async (root) => {
+      const over = await overflowing();
+      const small = await ev(`[...document.querySelectorAll(${J(`${root} button, ${root} a[href], ${root} input`)})].filter(b => b.offsetParent && b.getBoundingClientRect().height < 44).map(b => b.textContent)`);
+      const cut = await ev(`[...document.querySelectorAll(${J(`${root} p, ${root} button, ${root} small`)})].filter(e => e.offsetParent && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline').map(e => e.textContent)`);
+      return { ok: (await ev('document.documentElement.scrollWidth <= innerWidth')) && !over.length && !small.length && !cut.length, over, small, cut };
+    };
+    await openProgram();
+    let f = await fits('.pg-follow');
+    check(f.ok, `${width} px follow card: nothing spills or is cut, controls ≥ 44 px${f.ok ? '' : ` (${J(f)})`}`);
+    await shot(`84-follow-${width}`);
+    await openDay(SAT);
+    await ev(`document.querySelector('.program-notice').scrollIntoView({ block: 'center' }); true`);
+    await sleep(200);
+    f = await fits('.program-notice');
+    check(f.ok && (await card()).notice === 'Week 2 applied from your program.', `${width} px notice: “${(await card()).notice}” with Undo fits${f.ok ? '' : ` (${J(f)})`}`);
+    await shot(`85-follow-day-${width}`);
+    check((await planStatus()) === 'Following - Week 2 of 4 - applies on Sat 21 Nov', `${width} px Planner status`);
+    await ev(`document.querySelector('#programs').scrollIntoView({ block: 'center' }); true`);
+    await sleep(200);
+    f = await fits('#programs');
+    check(f.ok, `${width} px Programs card fits${f.ok ? '' : ` (${J(f)})`}`);
+    await shot(`86-follow-planner-${width}`);
+  }
+  await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+  await ev(`import('./js/store.js').then(async (m) => { await m.saveSettings({ programs: {} }); await m.setSavedRest('Deadlift', { restSeconds: null }); for (const d of ['2026-11-13', ${J(TODAY)}, ${J(SAT)}]) if (m.getSession(d)) await m.deleteSession(d); return true; })`);
+}
+
 // ---------------- home-screen icon (a preview page: the real launcher draws the installed icon) ----------------
 // The app's service worker answers every navigation with the app shell, so bypass it for this page.
 await go('#/');

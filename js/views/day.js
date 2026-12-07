@@ -29,6 +29,7 @@ import { todayISO, addDays, formatDayTitle, formatShort, monthOf, monthKey, rela
 import { openExercisePicker } from './picker.js';
 import { groupIcon } from '../muscles.js';
 import { LIFTS, isLiftExercise } from '../programs.js';
+import { fillDraft, isApplied, undoPatch, patchSession, hidesSuggestion, programTargets } from '../follow.js';
 import {
   buildWarmup, showsWarmup, warmupOf, warmupLocks, startWarmup, setWarmupDone, WARMUP_HINT,
   warmupDuration, warmupLiveMs, workoutElapsed, warmupPos, setWarmupPos, warmupState,
@@ -61,6 +62,8 @@ export function renderDay(root, date) {
   if (!session && isTrainingType(scheduled)) {
     session = buildSession(scheduled);
     draft = true;
+    // A followed program's week, if this is its day (follow.js): part of the draft, so nothing is saved by looking.
+    for (const lift of Object.values(LIFTS)) fillDraft({ lift, program: store.state.settings.programs?.[lift.id], session, unit: units() });
   }
   let trainAnyway = false;
   const expanded = new Set(); // finished exercises the user opened again
@@ -129,6 +132,7 @@ export function renderDay(root, date) {
   async function structural() {
     ensureSaved();
     await store.saveNow(session);
+    await store.syncPrograms(); // e.g. a Deadlift was added, removed or undone: a followed week goes where it belongs
     render();
   }
 
@@ -136,6 +140,7 @@ export function renderDay(root, date) {
     session = type === BREAK ? newSession(date, store.state.settings, BREAK) : buildSession(type);
     draft = false;
     await store.addSession(session);
+    await store.syncPrograms();
     render();
   }
 
@@ -911,7 +916,7 @@ export function renderDay(root, date) {
     const nDone = ex.sets.filter((s) => s.done).length;
     const art = h('article', { class: `card ex${collapsed ? ' collapsed' : ''}${done ? ' complete' : ''}`, dataset: { exid: ex.id, card: ex.id }, 'aria-label': exLabel(ex.name) });
     const sub = collapsed && done ? h('span', { class: 'ex-sub ex-summary num' }, formatSetGroups(ex.sets) || `${nDone} sets`, h('span', { class: 'pr-slot' }))
-      : h('span', { class: 'ex-sub' }, targetText(ex.target) ?? `${ex.sets.length} set${ex.sets.length === 1 ? '' : 's'}`);
+      : h('span', { class: 'ex-sub' }, (isApplied(ex) ? null : targetText(ex.target)) ?? `${ex.sets.length} set${ex.sets.length === 1 ? '' : 's'}`);
 
     art.append(h('header', { class: 'ex-head' },
       gripButton(ex.id, exLabel(ex.name)),
@@ -949,6 +954,7 @@ export function renderDay(root, date) {
         h('p', { class: 'last-time' }, lastAll
           ? ['Last ', h('span', { class: 'num' }, lastAll.sets.map((x) => `${x.type === 'warmup' ? 'W ' : ''}${formatSet(x, true)}`).join(', '))]
           : h('span', { class: 'first-time' }, 'First time. Starting weight?'))),
+      programNotice(ex),
       ex.note ? h('button', { class: 'ex-note', onclick: () => openExerciseSheet(ex, true) }, icon('note'), h('span', {}, ex.note)) : null,
       hintLine(ex, last, step),
       h('p', { class: 'pr-line', hidden: true }),
@@ -959,8 +965,34 @@ export function renderDay(root, date) {
     return art;
   }
 
+  /** "Week 2 applied from your program. Undo": on the card a followed program filled (follow.js). */
+  function programNotice(ex) {
+    if (!isApplied(ex)) return null;
+    return h('div', { class: 'program-notice' }, icon('up'),
+      h('p', {}, `Week ${ex.program.week} applied from your program.`),
+      h('button', {
+        class: 'btn small subtle program-undo', type: 'button', dataset: { fkey: `${ex.id}:program-undo` }, hidden: !canUndoProgram(ex),
+        'aria-label': `Undo week ${ex.program.week} on ${exLabel(ex.name)}`, onclick: () => undoProgram(ex),
+      }, 'Undo'));
+  }
+  // Not once a set is ticked (Undo would remove it), and not on a past day.
+  const canUndoProgram = (ex) => when !== 'past' && !session.finishedAt && !ex.sets.some((s) => s.done);
+
+  async function undoProgram(ex) {
+    const lift = programFor(ex);
+    const patch = lift && undoPatch(lift, date, ex);
+    if (!patch) return;
+    const { week } = ex.program;
+    patchSession(session, patch);
+    await structural();
+    const next = store.state.settings.programs?.[lift.id];
+    toast(next?.following && next.appliedOn ? `Undone. Week ${week} moves to ${formatDayTitle(next.appliedOn)}.` : 'Undone. Your sets are back.');
+    view.querySelector(`[data-fkey="${CSS.escape(`${ex.id}:toggle`)}"]`)?.focus({ preventScroll: true });
+  }
+
   /** Progressive-overload suggestion (rules in progression.js): one compact row, hidden once any set is ticked. */
   function hintLine(ex, last, step) {
+    if (hidesSuggestion(ex)) return null; // a program's week is on it: its numbers are the plan
     if (ex.hintDismissed || date < today || !last || ex.sets.some((s) => s.done)) return null;
     const sug = suggest(last.sets, ex.target, step, { fmt: (kg) => fmtW(kg), unit: wUnit(), goalNote: (kind) => goalHint(store.state.profile.goal, kind) });
     if (!sug) return null;
@@ -1093,6 +1125,8 @@ export function renderDay(root, date) {
    */
   function targetsFor(ex) {
     if (when !== 'today' || isCardioExercise(ex)) return [];
+    const fromProgram = programTargets(ex); // the program's loads win over "one more than last time"
+    if (fromProgram) return fromProgram;
     const last = lastFor.has(ex.id) ? lastFor.get(ex.id) : lastSetsFor(store.allSessions(), exerciseKey(ex.name), date, today);
     return setTargets(last?.sets, ex.target, stepOf(ex), ex.sets);
   }
@@ -1348,6 +1382,8 @@ export function renderDay(root, date) {
       const ex = session.exercises.find((e) => e.id === card.dataset.exid);
       if (!ex || isCardioExercise(ex)) return;
       paintVolume(card.querySelector('.vol-line'), ex);
+      const undo = card.querySelector('.program-undo');
+      if (undo) undo.hidden = !canUndoProgram(ex);
       const targets = targetsFor(ex);
       card.querySelectorAll('.set-row').forEach((row, i) => {
         const el = row.querySelector('.set-target');

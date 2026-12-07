@@ -18,6 +18,8 @@ import {
 } from './profile.js';
 import { setUnits, setLengthUnits, units } from './units.js';
 import { mechanicOf, isMechanic } from './rest.js';
+import { liftById } from './programs.js';
+import { syncProgram, patchSession, startFollowing, stopFollowing } from './follow.js';
 import { DEFAULT_NUTRITION, normalizeNutrition, normalizeIntake } from './nutrition.js';
 import {
   storedSchema, hasData, makeSnapshot, migrateStored, verifyMigration, MigrationError, SNAPSHOTS_KEPT, snapshotToBackup,
@@ -358,6 +360,49 @@ export async function saveSettings(patch) {
   state.settings = { ...state.settings, ...patch };
   if ('lengthUnit' in patch) setLengthUnits(state.settings.lengthUnit);
   await db.setMeta('settings', state.settings);
+}
+
+// ---- programs: "Follow this program" (follow.js) ----
+async function saveProgram(lift, program) {
+  await saveSettings({ programs: { ...(state.settings.programs ?? {}), [lift.id]: program } });
+}
+
+/** Days changed by a program: the live sessions are patched in place, then saved. */
+async function patchDays(patches) {
+  const touched = new Set(patches.map((p) => state.sessions.get(p.date)).filter(Boolean));
+  for (const p of patches) patchSession(state.sessions.get(p.date), p);
+  await Promise.all([...touched].map(saveNow));
+}
+
+/**
+ * Bring the followed programs up to date: move on after a done week, and put the current week on the next day with
+ * that lift. Runs on every screen change (app.js) and when a day's exercises change. Writes only what changed.
+ * Memory changes before the first wait, so a change made meanwhile is never overwritten by an older result.
+ */
+export async function syncPrograms(today = todayISO()) {
+  for (const id of Object.keys(state.settings.programs ?? {})) {
+    const lift = liftById(id);
+    const program = state.settings.programs[id];
+    if (!lift || !program) continue;
+    const r = syncProgram({ lift, program, today, unit: units(), sessions: allSessions(), getSession, schedule: state.schedule, templates: state.templates });
+    await Promise.all([patchDays(r.patches), JSON.stringify(r.program) === JSON.stringify(program) ? null : saveProgram(lift, r.program)]);
+  }
+}
+
+/** Change a program (the e1RM, a control on its screen, …), then bring the days up to date. */
+export async function setProgram(lift, program) {
+  await saveProgram(lift, program);
+  await syncPrograms();
+}
+
+export const followProgram = (lift, program) => setProgram(lift, startFollowing(program));
+
+/** Stop following. → the program as it was (for Undo) */
+export async function unfollowProgram(lift) {
+  const was = state.settings.programs[lift.id];
+  const r = stopFollowing({ lift, program: was, sessions: allSessions(), today: todayISO() });
+  await Promise.all([patchDays(r.patches), saveProgram(lift, r.program)]);
+  return was;
 }
 
 // ---- profile ----

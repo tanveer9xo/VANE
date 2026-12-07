@@ -44,6 +44,10 @@ async function route() {
   if (location.hash !== lastRoute) clearActionToasts();
   document.querySelectorAll('dialog[open]').forEach((d) => d.close());
 
+  // Followed programs first, so every screen shows the week where it is now (opening the app or a day included).
+  try { await store.syncPrograms(); } catch (err) { console.error(err); }
+  if (seq !== routeSeq) return;
+
   let { name, args, invalid } = parseRoute();
   // A link that isn't on the allow-list (or is malformed) goes to the Calendar instead.
   if (invalid) { location.replace('#/'); return; }
@@ -163,7 +167,12 @@ async function boot() {
   endSplash(); // the first screen is on the page: the splash goes now, never later
 
   // Save in-flight edits whenever the app is backgrounded or closed.
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') store.flushAll(); });
+  let shownOn = todayISO();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { store.flushAll(); return; }
+    // Back on another day without a reload: "today" and a followed program's day have moved on.
+    if (todayISO() !== shownOn) { shownOn = todayISO(); route(); }
+  });
   window.addEventListener('pagehide', () => store.flushAll());
 
   configureTimer({

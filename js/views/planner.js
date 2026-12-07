@@ -17,6 +17,7 @@ import { activityFor, cardioItem, FIELDS as CARDIO_FIELDS } from '../cardio.js';
 import { GROUPS } from '../muscles.js';
 import { MAX_SPLITS, splitDaysText } from '../splits.js';
 import { LIFTS } from '../programs.js';
+import { followText } from '../follow.js';
 import {
   pickerTypes, allTypes, typeById, typeName, typeColor, typeShort, PRESETS, PALETTE_KEYS, COLOR_NAMES, nextColor, autoShort, hasTemplate,
 } from '../types.js';
@@ -58,6 +59,7 @@ export function renderPlanner(root) {
   async function saveDay(key, value) {
     await store.saveWeek({ ...(currentWeek(store.state.schedule) ?? {}), [key]: value });
     drawSchedule(); // saved automatically; the note above says it applies from today
+    drawPrograms();
   }
 
   // ---------- saved splits ("Yours") ----------
@@ -176,13 +178,14 @@ export function renderPlanner(root) {
     h('div', { class: 'row-btns' },
       h('button', {
         class: 'btn small subtle',
-        onclick: async () => { await store.saveWeek(DEFAULT_WEEK); drawSchedule(); toast('Schedule reset'); },
+        onclick: async () => { await store.saveWeek(DEFAULT_WEEK); drawSchedule(); drawPrograms(); toast('Schedule reset'); },
       }, 'Reset to default'),
       h('button', {
         class: 'btn small subtle',
         onclick: async () => {
           await store.saveWeek(Object.fromEntries(WEEKDAY_KEYS.map((k) => [k, null])));
           drawSchedule();
+          drawPrograms();
           toast('Schedule cleared');
         },
       }, 'Clear')));
@@ -192,7 +195,11 @@ export function renderPlanner(root) {
   let items = []; // working copy of the selected template
   let saveTimer = null;
 
-  const persist = async () => { if (selectedType) await store.saveTemplates({ ...store.state.templates, [selectedType]: items.map((it) => ({ ...it })) }); };
+  const persist = async () => {
+    if (!selectedType) return;
+    await store.saveTemplates({ ...store.state.templates, [selectedType]: items.map((it) => ({ ...it })) });
+    drawPrograms();
+  };
   const persistSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(persist, 300); };
 
   function drawTemplates() {
@@ -495,14 +502,24 @@ export function renderPlanner(root) {
   }
 
   // ---------- programs (1.20): a 4-week progression per lift (programs.js) ----------
+  const programStatus = new Map(Object.values(LIFTS).map((l) => [l, h('small', { class: 'program-status', dataset: { status: l.id } })]));
   const programsCard = h('section', { class: 'card programs-card', id: 'programs', 'aria-labelledby': 'programs-h' },
     h('h2', { id: 'programs-h' }, 'Programs'),
     h('ul', { class: 'program-list' }, Object.values(LIFTS).map((l) => h('li', {},
       h('a', { class: 'program-link', href: `#/plan/program/${l.id}`, dataset: { program: l.id } },
-        icon('up'), h('span', {}, h('strong', {}, `4-week ${l.name} progression`), h('small', {}, 'Top set and back-off sets, week by week')),
+        icon('up'), h('span', {}, h('strong', {}, `4-week ${l.name} progression`), h('small', {}, 'Top set and back-off sets, week by week'), programStatus.get(l)),
         icon('chevR'))))));
+  /** The status line, after a change here that may have moved the lift to another day. */
+  async function drawPrograms() {
+    await store.syncPrograms();
+    for (const [l, el] of programStatus) {
+      const p = store.state.settings.programs?.[l.id];
+      el.textContent = followText(l, p);
+      el.classList.toggle('on', !!p?.following);
+    }
+  }
 
-  function drawAll() { drawSchedule(); drawTypes(); drawTemplates(); drawMySplits(); }
+  function drawAll() { drawSchedule(); drawTypes(); drawTemplates(); drawMySplits(); drawPrograms(); }
 
   drawAll();
   root.append(h('div', { class: 'view plan-view' },

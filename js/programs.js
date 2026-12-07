@@ -3,6 +3,7 @@
 //
 // Stored (optional, in settings → backups): settings.programs = { [liftId]: { e1rm: kg, drop: 0.15 | 0.1, week: 0…4,
 // savedOn: 'YYYY-MM-DD' } }. week = the last week used on a day (0 = none yet). Absent = never opened: nothing to migrate.
+// "Follow this program" (1.20.1) adds its own optional fields: follow.js.
 // Sets it writes are ordinary working sets with an optional label ('top' | 'backoff'; model.js), so PRs, Volume PR,
 // the body map and next-set targets count them. Ramp-up sets stay in the warm-up card.
 import { exerciseKey, cleanNote, newSession } from './model.js';
@@ -108,6 +109,9 @@ export function withNoteLine(note, lift, w) {
   return cleanNote([noteLine(lift, w), ...mine].join('\n'));
 }
 
+/** The note without the planner's line. */
+export const withoutNoteLine = (note, lift) => String(note ?? '').split('\n').filter((l) => !isNoteLine(lift, l)).join('\n');
+
 /** The sets for a week: 1 top set, then the back-off sets. Planned (not done), working, labelled. */
 export const weekSets = (w) => [
   { weight: w.top.kg, reps: w.top.reps, done: false, type: 'working', label: 'top' },
@@ -134,5 +138,6 @@ export function applyWeek({ lift, week, date, existing, scheduled, isTraining, s
   }
   ex.sets = weekSets(week);
   ex.note = withNoteLine(ex.note, lift, week);
+  delete ex.program; // placed by hand: no longer the followed week (follow.js)
   return { session, exercise: ex, added };
 }
