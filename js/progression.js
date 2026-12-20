@@ -115,12 +115,26 @@ export function setTargets(lastWorking, range, step, sets) {
   const last = (lastWorking ?? []).filter((s) => s && s.reps > 0 && s.weight != null);
   if (!last.length) return (sets ?? []).map(() => null);
   const kind = suggest(last, range, step)?.kind ?? null;
+  return followTargets(sets, (k) => baseTarget(last, k, kind, range, step));
+}
+
+/**
+ * 1.21: targets from an estimate (slots.js pickSource kind 'estimate': nothing logged at these reps yet): every working
+ * set aims for the estimated weight × reps, with the same "fell short" rule as above.
+ */
+export function estimateTargets(est, sets) {
+  if (!(est?.weight > 0) || !(est.reps > 0)) return (sets ?? []).map(() => null);
+  return followTargets(sets, () => ({ weight: est.weight, reps: est.reps }));
+}
+
+/** Walk today's sets: working set k gets base(k), adjusted when an earlier set today fell short of its target. */
+function followTargets(sets, base) {
   const out = [];
   let prev = null; // { set, target } of the previous working set
   let k = 0;
   for (const set of sets ?? []) {
     if (!isWorking(set)) { out.push(null); continue; }
-    let t = baseTarget(last, k, kind, range, step);
+    let t = base(k);
     if (t && prev?.target) {
       if (prev.set.done && !targetHit(prev.set, prev.target) && prev.set.reps > 0 && prev.set.weight != null && prev.set.weight <= t.weight + EPS) {
         t = { weight: prev.set.weight, reps: prev.set.reps, adjusted: true }; // fell short: same weight, at least those reps

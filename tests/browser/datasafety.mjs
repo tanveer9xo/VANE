@@ -129,11 +129,13 @@ check(J(after.body) === J(before.body) && J(after.meta.sessionTypes) === J(befor
   && J(after.meta.profile) === J(before.meta.profile), 'Body log, types and profile unchanged');
 // v12: the old 20-minute default treadmill is now Treadmill (20 min), last in each template and saved split.
 // (Each template the old data had, compared without cardio; types it had no template for get the defaults.)
-const noCardio = (t, keys = Object.keys(before.meta.templates)) => J(keys.map((k) => (t?.[k] ?? []).filter((i) => i.kind !== 'cardio')));
+// 1.21: lifting items gain a stable `slot` once loaded (slotdata.js); it's compared separately below.
+const noCardio = (t, keys = Object.keys(before.meta.templates)) => J(keys.map((k) => (t?.[k] ?? []).filter((i) => i.kind !== 'cardio').map(({ slot, ...i }) => i)));
 const tread = { name: 'Treadmill', kind: 'cardio', minutes: 20 };
 check(noCardio(after.meta.templates) === noCardio(before.meta.templates) && J(after.meta.templates.Push.at(-1)) === J(tread)
   && J(after.meta.templates['t-arms'].at(-1)) === J(tread) && J(after.meta.templates.Cardio) === J([tread]),
   `templates keep every exercise, plus Treadmill (20 min) from the old setting (${J(after.meta.templates.Push.map((i) => i.name))})`);
+check(Object.values(after.meta.templates).flat().filter((i) => i.kind !== 'cardio').every((i) => /^sl-[0-9a-z]+$/.test(i.slot)), 'every lifting item has its slot (1.21), nothing else added');
 check(J(after.meta.splits.map((sp) => [sp.id, sp.name, sp.days, sp.types])) === J(before.meta.splits.map((sp) => [sp.id, sp.name, sp.days, sp.types]))
   && after.meta.splits.every((sp) => J(sp.templates.Push?.at(-1)) === J(tread)),
   'saved splits kept, with Treadmill in their templates');

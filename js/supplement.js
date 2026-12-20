@@ -15,6 +15,9 @@ export const SUPPLEMENT = [
   E('Pendlay Row', ['middle back'], ['lats', 'lower back', 'biceps'], 'barbell', 'compound'),
   E('Seal Row', ['middle back'], ['lats', 'biceps'], 'barbell', 'compound'),
   E('Straight-Arm Cable Pulldown', ['lats'], ['triceps'], 'cable', 'isolation'),
+  // 1.21: the seated machine row by grip (palms down works the upper back more; palms up the lats and biceps)
+  E('Pronated Machine Row', ['middle back'], ['lats', 'shoulders', 'biceps'], 'machine', 'compound'),
+  E('Supinated Machine Row', ['middle back'], ['lats', 'biceps'], 'machine', 'compound'),
   // Legs
   E('Bulgarian Split Squat', ['quadriceps'], ['glutes', 'hamstrings'], 'dumbbell', 'compound'),
   E('Pendulum Squat', ['quadriceps'], ['glutes'], 'machine', 'compound'),
@@ -29,6 +32,9 @@ export const SUPPLEMENT = [
   E('Assisted Dip Machine', ['triceps'], ['chest', 'shoulders'], 'machine', 'compound'),
   E('Assisted Pull-Up Machine', ['lats'], ['biceps', 'middle back'], 'machine', 'compound'),
   E('Bayesian Cable Curl', ['biceps'], ['forearms'], 'cable', 'isolation'),
+  // 1.21: one-arm cable triceps work (the dataset has two-arm pushdowns and a rope overhead extension only)
+  E('Single-Arm Cable Triceps Pushdown', ['triceps'], [], 'cable', 'isolation'),
+  E('Single-Arm Cable Overhead Triceps Extension', ['triceps'], [], 'cable', 'isolation'),
   // Core
   E('Ab Wheel Rollout', ['abdominals'], ['lower back', 'shoulders'], 'other', 'isolation'),
   E('Cable Woodchop', ['abdominals'], ['shoulders'], 'cable', 'isolation'),

@@ -11,8 +11,9 @@ import { LIMITS, safeKey } from './importguard.js';
 import { normalizeCardio, migrateTreadmillMinutes, isCardioItem, normalizeCardioItem, cardioItem, addLegacyTreadmill } from './cardio.js';
 import { normalizeWarmup } from './warmup.js';
 import { normalizePrograms, normalizeProgramMark } from './programdata.js';
+import { itemExtras, withSlots, exerciseExtras } from './slotdata.js';
 
-export const APP_VERSION = '1.20.1'; // keep in sync with VERSION in sw.js (a test checks this)
+export const APP_VERSION = '1.21.0'; // keep in sync with VERSION in sw.js (a test checks this)
 export const SCHEMA_VERSION = 12;
 
 // Session types are data since v7 (js/types.js): ids are stable, names and colours are editable.
@@ -162,6 +163,7 @@ export function normalizeSchedule(raw, fallbackFrom) {
 export const DEFAULT_TARGET = { sets: 3, repsMin: 8, repsMax: 12 };
 // Template item: { name, sets, repsMin, repsMax, weightStep (kg), restSeconds } — null step/rest = the settings default
 // or (v12) a cardio item { name, kind: 'cardio', minutes } — minutes = default time (null = none); see cardio.js.
+// 1.21, optional on a lifting item: slot (always set once loaded), heavy, note, bodyweight; see slotdata.js.
 const ISO = 60; // isolation work
 const HEAVY = 180; // big compound lifts
 const T = (name, sets, repsMin, repsMax, restSeconds = null) => ({ name, sets, repsMin, repsMax, weightStep: null, restSeconds });
@@ -259,8 +261,10 @@ export function normalizeTemplates(raw) {
         ...(target ?? DEFAULT_TARGET),
         weightStep: normalizeStep(item?.weightStep),
         restSeconds: normalizeRest(item?.restSeconds),
+        ...itemExtras(item), // 1.21: slot, heavy, note, bodyweight
       };
     }).filter(Boolean).slice(0, 40);
+    withSlots(type, out[type]); // an item without a slot gets its stable one (slotdata.js)
   }
   return out;
 }
@@ -392,6 +396,7 @@ function normalizeExercise(raw) {
     hintDismissed: raw.hintDismissed === true,
     note: cleanNote(raw.note),
     sets: normalizeSets(raw.sets),
+    ...exerciseExtras(raw), // 1.21, optional: the template slot it was built from, and the Heavy tag (slotdata.js)
     ...(program ? { program } : {}), // 1.20.1, optional: a followed program's week is on it (follow.js)
   };
 }

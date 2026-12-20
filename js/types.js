@@ -172,13 +172,45 @@ export const PRESET_TEMPLATES = {
     X('Close-Grip Barbell Bench Press', 3, 6, 10), X('Hammer Curls', 3, 10, 12, ISO), X('Triceps Pushdown', 3, 10, 12, ISO)],
 };
 
-/** Presets: the types they use (by name) and how many sessions a week by default. */
+// 1.21: a fixed 5-day week with a template per day. Its types have their own ids (never your types reused by name), so
+// applying it again finds the same types: their history, slots (slotdata.js) and your edits line up. Exercise names are
+// library entries (or built-in names that alias one: Leg Extension, Leg Curl, Calf Raise, Lateral Raise, Biceps Curl,
+// Incline DB Press, Pec Deck, Face Pull); the four the dataset lacks are in supplement.js. "Heavy" tags an item and
+// keeps its rep range. Rest follows the exercise type (Settings → Rest timer).
+const F = (name, sets, repsMin, repsMax, extra = {}) => ({ name, sets, repsMin, repsMax, weightStep: null, restSeconds: null, ...extra });
+const HEAVY_TAG = { heavy: true };
+const TREADMILL = { name: 'Treadmill', kind: 'cardio', minutes: 20 };
+export const FIVE_DAY = {
+  title: '5-day: Legs + Shoulders / Back + Biceps / Chest + Triceps / Legs + Shoulders / Chest + Back + Arms',
+  types: [
+    { id: 't-5day-legs-shoulders-a', name: 'Legs + Shoulders A', short: 'L+S A', day: 'mon', items: [
+      F('Leg Press', 3, 8, 10, HEAVY_TAG), F('Bulgarian Split Squat', 3, 8, 12, { note: 'Each leg' }), F('Leg Extension', 3, 12, 15),
+      F('Leg Curl', 3, 12, 15), F('Calf Raise', 3, 12, 15), F('Machine Shoulder (Military) Press', 3, 6, 10, HEAVY_TAG),
+      F('Lateral Raise', 4, 12, 15), TREADMILL] },
+    { id: 't-5day-back-biceps', name: 'Back + Biceps', short: 'B+B', day: 'tue', items: [
+      F('Wide-Grip Lat Pulldown', 3, 8, 10), F('Pronated Machine Row', 3, 8, 10), F('One-Arm Dumbbell Row', 3, 10, 10),
+      F('Reverse Machine Flyes', 3, 15, 15), F('Dumbbell Shrug', 3, 12, 12), F('Biceps Curl', 3, 10, 12), F('Hammer Curls', 2, 10, 12), TREADMILL] },
+    { id: 't-5day-chest-triceps', name: 'Chest + Triceps', short: 'C+T', day: 'wed', items: [
+      F('Incline DB Press', 4, 4, 8, HEAVY_TAG), F('Machine Bench Press', 3, 8, 12), F('Pec Deck', 3, 12, 15),
+      F('Pushups', 3, null, null, { note: 'Every set to failure', bodyweight: true }), F('Single-Arm Cable Triceps Pushdown', 3, 10, 12),
+      F('Single-Arm Cable Overhead Triceps Extension', 3, 10, 12), TREADMILL] },
+    { id: 't-5day-legs-shoulders-b', name: 'Legs + Shoulders B', short: 'L+S B', day: 'thu', items: [
+      F('Leg Press', 4, 10, 12), F('Leg Extension', 3, 12, 15), F('Leg Curl', 3, 12, 15), F('Calf Raise', 3, 15, 15),
+      F('Machine Shoulder (Military) Press', 3, 6, 10), F('Lateral Raise', 4, 15, 15), F('Face Pull', 3, 15, 15), TREADMILL] },
+    { id: 't-5day-chest-back-arms', name: 'Chest + Back + Arms', short: 'C+B+A', day: 'fri', items: [
+      F('V-Bar Pulldown', 3, 10, 10), F('Incline DB Press', 3, 8, 12), F('Supinated Machine Row', 3, 10, 10), F('Pec Deck', 3, 8, 12),
+      F('One Arm Dumbbell Preacher Curl', 3, 8, 12), F('Hammer Curls', 2, 10, 12), F('Triceps Pushdown', 4, 8, 12), TREADMILL] },
+  ],
+};
+
+/** Presets: the types they use (by name) and how many sessions a week by default. `fixed`: a set week (FIVE_DAY). */
 export const PRESETS = {
   ppl: { label: 'Push/Pull/Legs', types: ['Push', 'Pull', 'Legs'], sessions: 3 },
   ul: { label: 'Upper/Lower', types: ['Upper', 'Lower'], sessions: 4 },
   full: { label: 'Full body', types: ['Full body'], sessions: 3 },
   bro: { label: 'Bro split', types: ['Chest + Triceps', 'Back + Biceps', 'Legs', 'Shoulders', 'Arms'], sessions: 5 },
   arnold: { label: 'Arnold split', types: ['Chest + Back', 'Shoulders + Arms', 'Legs'], sessions: 6 },
+  five: { label: '5-day split', types: FIVE_DAY.types.map((t) => t.name), sessions: 5, fixed: FIVE_DAY },
 };
 
 /** Which days train for n sessions a week (Mon = 0 … Sun = 6), spread out with rest between. */
@@ -197,6 +229,7 @@ const SPREAD_WIDE = { ...SPREAD, 5: [0, 1, 2, 3, 4] };
 export function applyPreset(types, templates, presetId, sessions) {
   const preset = PRESETS[presetId];
   if (!preset) throw new Error(`Unknown preset ${presetId}`);
+  if (preset.fixed) return applyFixedPreset(types, templates, preset.fixed);
   let list = types.map((t) => ({ ...t }));
   const nextTemplates = { ...templates };
   const ids = [];
@@ -208,8 +241,41 @@ export function applyPreset(types, templates, presetId, sessions) {
     ids.push(type.id);
     nextTemplates[type.id] = (PRESET_TEMPLATES[name] ?? []).map((x) => ({ ...x }));
   }
-  // Hide the other lifting types; then make sure the preset's types have distinct colours.
-  list = list.map((t) => (t.kind === 'lift' && !t.archived && !ids.includes(t.id) ? { ...t, hidden: true } : t));
+  return { types: finishPreset(list, ids), templates: nextTemplates, week: presetWeek(ids, sessions ?? preset.sessions), ids };
+}
+
+/**
+ * A fixed preset (FIVE_DAY): its own types by id. One that exists (shown, hidden or archived) comes back with its name,
+ * label and colour as you left them and keeps its template (an empty one is filled again); a missing one is created with
+ * the preset's template. A
+ * name another of your types already has gets " (5-day)", so none of your types is ever taken over. Then as above.
+ */
+function applyFixedPreset(types, templates, fixed) {
+  const list = types.map((t) => ({ ...t }));
+  const nextTemplates = { ...templates };
+  const ids = [];
+  const week = Object.fromEntries(['sun', ...MON_FIRST.slice(0, 6)].map((k) => [k, BREAK]));
+  for (const def of fixed.types) {
+    const have = list.find((t) => t.id === def.id);
+    if (have) {
+      Object.assign(have, { hidden: false, archived: false });
+    } else {
+      const clash = list.some((t) => !t.archived && t.name.toLowerCase() === def.name.toLowerCase());
+      list.push({
+        id: def.id, name: clash ? `${def.name} (5-day)` : def.name, short: def.short, color: null, kind: 'lift',
+        builtin: false, hidden: false, archived: false, order: Math.max(-1, ...list.map((t) => t.order)) + 1,
+      });
+    }
+    if (!nextTemplates[def.id]?.length) nextTemplates[def.id] = def.items.map((x) => ({ ...x })); // missing or empty: the preset's
+    ids.push(def.id);
+    week[def.day] = def.id;
+  }
+  return { types: finishPreset(list, ids), templates: nextTemplates, week, ids };
+}
+
+/** Hide the other lifting types, put the preset's first (in its order), and give its types distinct colours. */
+function finishPreset(types, ids) {
+  let list = types.map((t) => (t.kind === 'lift' && !t.archived && !ids.includes(t.id) ? { ...t, hidden: true } : t));
   // The preset's types come first, in its order; the rest keep their relative order after them.
   const rest = list.filter((t) => !ids.includes(t.id)).sort((a, b) => a.order - b.order);
   list = [...ids.map((id) => list.find((t) => t.id === id)), ...rest].map((t, order) => ({ ...t, order }));
@@ -220,7 +286,7 @@ export function applyPreset(types, templates, presetId, sessions) {
     t.color = PALETTE_KEYS.find((k) => !taken.has(k)) ?? null;
     if (t.color) taken.add(t.color);
   }
-  return { types: list, templates: nextTemplates, week: presetWeek(ids, sessions ?? preset.sessions), ids };
+  return list;
 }
 
 /** Type ids + sessions per week → { mon…sun }, cycling the types over the training days. */

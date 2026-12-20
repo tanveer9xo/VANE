@@ -65,6 +65,8 @@ export function renderPlanner(root) {
   // ---------- saved splits ("Yours") ----------
   const mySplits = h('div', { class: 'my-splits', id: 'my-splits' });
   const abbr = weekdayLabels(ws).map((l) => l.abbr);
+  /** 'mon' → "Mon" (in your language). */
+  const dayName = (key) => weekdayLabels(0)[WEEKDAY_KEYS.indexOf(key)].abbr;
   function drawMySplits() {
     const list = store.state.splits;
     const full = list.length >= MAX_SPLITS;
@@ -162,7 +164,12 @@ export function renderPlanner(root) {
       h('div', { class: 'preset-btns' }, Object.entries(PRESETS).map(([id, p]) => h('button', {
         class: 'btn small soft', dataset: { preset: id },
         onclick: async () => {
-          const ok = await confirmDialog({
+          const ok = await confirmDialog(p.fixed ? {
+            // 1.21: a set week with its own types and templates (types.js FIVE_DAY)
+            title: `Use the ${p.label}?`,
+            message: `${p.fixed.title}. ${p.fixed.types.map((t) => `${dayName(t.day)} ${t.name}`).join(', ')}; ${dayName('sat')} and ${dayName('sun')} rest. Its own session types are added with their templates (your types and templates aren't changed); other lifting types are hidden (their history stays). Your week is replaced from today.`,
+            confirmLabel: `Use ${p.label}`,
+          } : {
             title: `Use the ${p.label}?`,
             message: `${p.types.join(', ')}. Missing types are created with a starter template; other lifting types are hidden (their history stays). Your week is replaced from today.`,
             confirmLabel: `Use ${p.label}`,
@@ -334,6 +341,17 @@ export function renderPlanner(root) {
         }),
         h('span', { class: 'muted' }, wUnit())),
       h('div', { class: 'tpl-target' },
+        // 1.21: "Heavy" tags the exercise on the day (its rep range stays as set here)
+        h('button', {
+          class: 'chip heavy-toggle', type: 'button', 'aria-pressed': String(!!it.heavy), dataset: { fkey: `heavy-${id}` },
+          'aria-label': `${exName(it.name)}: tag as Heavy`,
+          onclick: async (e) => {
+            if (it.heavy) delete it.heavy; else it.heavy = true;
+            e.currentTarget.setAttribute('aria-pressed', String(!!it.heavy));
+            await persist();
+          },
+        }, 'Heavy'),
+        it.note ? h('span', { class: 'fine tpl-note' }, it.note) : null,
         h('label', { class: 'muted', for: `muscle-${id}` }, 'Muscle'),
         h('select', {
           id: `muscle-${id}`, class: 'tpl-muscle', value: store.primaryGroup(it.name) ?? '', dataset: { fkey: `muscle-${id}` },

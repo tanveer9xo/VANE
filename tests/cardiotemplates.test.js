@@ -10,6 +10,7 @@ import { exercisesFromTemplate, plannedExercise, templateItemFor, copySessionTo,
 import { snapshotSplit, normalizeSplits, applySavedSplit } from '../js/splits.js';
 import { plannedByGroup } from '../js/volume.js';
 import { defaultTypes } from '../js/types.js';
+import { slotId } from '../js/slotdata.js';
 
 const TODAY = '2026-11-28';
 const lift = (name, sets = 3) => ({ name, sets, repsMin: 8, repsMax: 12, weightStep: null, restSeconds: null });
@@ -67,7 +68,7 @@ test('saved splits keep cardio items, in order, and give them back when applied'
   const templates = normalizeTemplates({ Push: [cardioItem('Treadmill', 10), lift('DB Chest Press')], Cardio: [cardioItem('Rowing', 25)] });
   const split = snapshotSplit({ name: 'PPL + cardio', week: { mon: 'Push', wed: 'Cardio', sun: 'Break' }, types, templates });
   const [stored] = normalizeSplits([JSON.parse(JSON.stringify(split))]);
-  assert.deepEqual(stored.templates.Push, [{ name: 'Treadmill', kind: 'cardio', minutes: 10 }, lift('DB Chest Press')]);
+  assert.deepEqual(stored.templates.Push, [{ name: 'Treadmill', kind: 'cardio', minutes: 10 }, { ...lift('DB Chest Press'), slot: slotId('Push', 'DB Chest Press') }], 'the lifting item keeps its slot (1.21)');
   assert.deepEqual(stored.templates.Cardio, [{ name: 'Rowing', kind: 'cardio', minutes: 25 }]);
   const applied = applySavedSplit(types, normalizeTemplates(null), stored);
   assert.deepEqual(normalizeTemplates(applied.templates).Push.map((i) => i.name), ['Treadmill', 'DB Chest Press']);

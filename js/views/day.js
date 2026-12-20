@@ -7,7 +7,7 @@ import {
   baseRest, ownRest, restAfter, restBeforeNext, chooseRest, savedRestText, parseRestInput, isRest, MECHANICS, MECHANIC_LABEL, restSettings,
 } from '../rest.js';
 import { goalHint } from '../profile.js';
-import { activityFor, newCardioExercise, isCardioExercise, derive, FIELDS as CARDIO_FIELDS } from '../cardio.js';
+import { activityFor, newCardioExercise, isCardioExercise, derive, FIELDS as CARDIO_FIELDS, ACTIVITIES } from '../cardio.js';
 import { dUnit, spUnit, toShownD, fromShownD, fmtD, fmtSp } from '../units.js';
 import { pickerTypes, typeById, typeName, typeColor } from '../types.js';
 import {
@@ -15,14 +15,15 @@ import {
   exerciseKey, cleanName, cleanNote, parseWeight, parseReps, parseMinutes, formatTarget, formatReps,
 } from '../model.js';
 import {
-  lastSetsFor, lastLoggedSets, formatSet, lastSessionOfType, prsForSession, prSetCount, formatSets, formatSetGroups, fmtNum, fmtInt, sessionVolume,
-  sessionSetCount, exerciseUsage, isLoggedSet, volumeCompare, volumePRsForSession,
+  lastSetsFor, formatSet, lastSessionOfType, prsForSession, prSetCount, formatSets, formatSetGroups, fmtNum, fmtInt,
+  exerciseUsage, isLoggedSet, volumeCompare, volumePRsForSession,
 } from '../stats.js';
 import {
   scheduledFor, exercisesFromTemplate, plannedExercise, templateItemFor, templateFor, weightStepFor,
-  copySessionTo, WARMUP_ID, moveItem, dayOrder, applyDayOrder, reorderTemplate,
+  copySessionTo, WARMUP_ID, moveItem, dayOrder, applyDayOrder, reorderTemplate, workoutSummary, dayCount, withCardio, cardioClockStart,
 } from '../plan.js';
-import { suggest, setTargets, targetHit } from '../progression.js';
+import { suggest, setTargets, estimateTargets, targetHit } from '../progression.js';
+import { pickSource } from '../slots.js';
 import { startRest, stopRest, getRest, formatClock, formatElapsed, buzz } from '../timer.js';
 import { setKeepAwake, wakeLockSupported } from '../wakelock.js';
 import { todayISO, addDays, formatDayTitle, formatShort, monthOf, monthKey, relativeDay, isValidISODate } from '../dates.js';
@@ -84,7 +85,7 @@ export function renderDay(root, date) {
   let heroObserver = null;
   let mini = null;
   const cardioTimers = new Set(); // running Start/Stop timers on cardio cards
-  const lastFor = new Map(); // exercise id → last time's working sets (targets)
+  const lastFor = new Map(); // exercise id → where its last time comes from (slots.js pickSource), for targets and hints
   const live = h('p', { class: 'sr-only', 'aria-live': 'polite' }); // "Squat moved to 2 of 5"
 
   // A day starts from its type's template, in order, cardio included (a Cardio day's template is Treadmill).
@@ -212,7 +213,8 @@ export function renderDay(root, date) {
       h('div', { class: 'stack' },
         h('button', { class: 'btn primary block', onclick: () => start(BREAK) },
           when === 'future' ? 'Keep as rest day' : 'Log rest day'),
-        h('button', { class: 'btn block', onclick: () => { trainAnyway = true; render(); } }, 'Train anyway')),
+        h('button', { class: 'btn block', onclick: () => { trainAnyway = true; render(); } }, 'Train anyway'),
+        addCardioButton('btn block')),
       weighInLink());
   }
 
@@ -221,8 +223,9 @@ export function renderDay(root, date) {
       h('section', { class: 'empty-state' },
         plate('rest', 'break', 'big'),
         h('h2', {}, when === 'future' ? 'Rest day planned' : 'Rest day logged'),
-        h('p', { class: 'muted' }, 'Changed your mind? Pick a session type.'),
-        typeButtons()),
+        h('p', { class: 'muted' }, 'Changed your mind? Pick a session type, or add some cardio.'),
+        typeButtons(),
+        addCardioButton('btn block')),
       notesField(),
       weighInLink(),
       deleteButton());
@@ -237,6 +240,7 @@ export function renderDay(root, date) {
       h('div', { class: 'stack' },
         h('button', { class: 'btn block', onclick: () => start(null) }, icon('plus'),
           when === 'future' ? 'Plan without a type' : 'Start without a type'),
+        addCardioButton('btn block'),
         trainAnyway ? null : h('button', { class: 'btn block subtle', onclick: () => start(BREAK) }, 'Mark as break day')),
       weighInLink());
   }
@@ -282,7 +286,9 @@ export function renderDay(root, date) {
       h('p', { class: 'sr-only', id: 'grip-help' }, 'Drag, or use the up and down arrow keys, to change the order. Changes this day only.'),
       exList,
       session.exercises.length ? null : h('p', { class: 'muted empty-ex' }, 'No exercises yet. Add one to get going.'),
-      h('button', { class: 'add-row', onclick: addExerciseFlow, dataset: { fkey: 'add-exercise' } }, icon('plus'), 'Add exercise')));
+      h('div', { class: 'add-rows' },
+        h('button', { class: 'add-row', onclick: addExerciseFlow, dataset: { fkey: 'add-exercise' } }, icon('plus'), 'Add exercise'),
+        addCardioButton('add-row'))));
 
     if (when !== 'future') parts.push(finishBlock());
     parts.push(notesField(), weighInLink());
@@ -433,7 +439,12 @@ export function renderDay(root, date) {
     const present = new Set(session.exercises.map((e) => exerciseKey(e.name)));
     const toAdd = last.exercises.filter((e) => !present.has(exerciseKey(e.name)));
     if (!toAdd.length) { toast('Those exercises are already here.'); return; }
-    toAdd.forEach((e) => session.exercises.push(newExercise(e.name, e.sets.filter(isLoggedSet), e)));
+    toAdd.forEach((e) => {
+      const ex = newExercise(e.name, e.sets.filter(isLoggedSet), e);
+      if (e.slot) ex.slot = e.slot; // 1.21: the same planned exercise, so it keeps following its own last time
+      if (e.heavy) ex.heavy = true;
+      session.exercises.push(ex);
+    });
     await structural();
     toast(`Copied ${toAdd.length} exercise${toAdd.length === 1 ? '' : 's'} from ${formatShort(last.date, today)}`);
   }
@@ -480,8 +491,7 @@ export function renderDay(root, date) {
   async function openFinishSheet() {
     ensureSaved();
     const prs = prsForSession(store.allSessions(), session, today);
-    const done = sessionSetCount(session);
-    const planned = session.exercises.reduce((n, e) => n + e.sets.filter((x) => x.type !== 'warmup').length, 0);
+    const sum = workoutSummary(session); // 1.21: a cardio-only day finishes too, and its summary is about cardio
     const total = workoutElapsed(session, Date.now());
     const lines = [...prs.entries()].flatMap(([id, info]) => {
       const ex = session.exercises.find((e) => e.id === id);
@@ -495,8 +505,8 @@ export function renderDay(root, date) {
       title: session.finishedAt ? 'Workout summary' : 'Finish workout',
       build: (close) => {
         const notes = h('textarea', { id: 'fin-notes', rows: '3', placeholder: 'How did it feel?', value: session.notes });
-        const cardioDone = session.exercises.filter((e) => isCardioExercise(e) && e.cardio.done);
-        const canFinish = done > 0 || cardioDone.length > 0;
+        const { canFinish } = sum;
+        const cardioText = (c) => `${c.name} ${fmtNum(c.minutes, 1)} min${c.distanceKm != null ? `, ${fmtD(c.distanceKm, 2)} ${dUnit()}` : ''}`;
         return h('form', {
           class: 'stack', onsubmit: (e) => {
             e.preventDefault();
@@ -505,14 +515,19 @@ export function renderDay(root, date) {
             close(true);
           },
         },
-        h('dl', { class: 'summary' },
-          stat('Duration', total != null ? formatElapsed(total) : 'Not timed'),
-          stat('Volume', `${fmtInt(shownVolume(sessionVolume(session)))} ${wUnit()}`),
-          stat('Sets', `${done} of ${planned}`),
-          stat('PRs', String(prSetCount(prs)))),
+        sum.cardioOnly
+          ? h('dl', { class: 'summary cardio-summary' },
+            stat('Duration', total != null ? formatElapsed(total) : 'Not timed'),
+            stat('Cardio', `${fmtNum(sum.minutes, 1)} min`),
+            sum.withDistance ? stat('Distance', `${fmtD(sum.distanceKm, 2)} ${dUnit()}`) : null)
+          : h('dl', { class: 'summary' },
+            stat('Duration', total != null ? formatElapsed(total) : 'Not timed'),
+            stat('Volume', `${fmtInt(shownVolume(sum.volume))} ${wUnit()}`),
+            stat('Sets', `${sum.sets} of ${sum.planned}`),
+            stat('PRs', String(prSetCount(prs)))),
         lines.length ? h('ul', { class: 'pr-list' }, lines.map((l) => h('li', {}, icon('trophy'),
           h('span', { class: `pr-tag${l.tag === 'PR' ? '' : ' vol-tag'}` }, l.tag), ` ${l.text}`))) : null,
-        cardioDone.length ? h('p', { class: 'fin-cardio' }, icon('run'), ` Cardio: ${cardioDone.map((e) => `${e.name} ${fmtNum(e.cardio.minutes, 1)} min`).join(', ')}`) : null,
+        sum.cardio.length ? h('p', { class: 'fin-cardio' }, icon('run'), ` ${sum.cardioOnly ? '' : 'Cardio: '}${sum.cardio.map(cardioText).join('; ')}`) : null,
         h('div', { class: 'field' }, h('label', { for: 'fin-notes', class: 'label' }, 'Notes'), notes),
         canFinish || session.finishedAt ? null : h('p', { class: 'muted' }, 'Nothing done yet. Tick a set or mark a cardio entry Done.'),
         h('button', { class: 'btn primary block', type: 'submit' }, session.finishedAt ? 'Save summary' : 'Finish workout'));
@@ -841,6 +856,7 @@ export function renderDay(root, date) {
         cardioTimers.clear();
       } else {
         c.timerStartedAt = Date.now();
+        if (when === 'today' && !session.startedAt) session.startedAt = c.timerStartedAt; // the workout clock too (1.21)
         runTimer();
       }
       paintTimer();
@@ -860,10 +876,14 @@ export function renderDay(root, date) {
           return;
         }
         c.done = !c.done;
+        // 1.21: ticking cardio on today starts the workout clock, like a set (from when the cardio began).
+        if (c.done && when === 'today') session.startedAt = cardioClockStart(session, ex) ?? session.startedAt;
         doneBtn.setAttribute('aria-pressed', String(c.done));
         art.classList.toggle('complete', c.done);
+        const wasFinished = !!session.finishedAt;
         afterDoneChange(c.done);
-        changed();
+        if (!!session.finishedAt !== wasFinished) structural(); // finished (or reopened): the Finish row changes
+        else changed();
       },
     }, icon('check'));
     const sub = h('span', { class: 'ex-sub' }, summary());
@@ -911,12 +931,12 @@ export function renderDay(root, date) {
     if (isCardioExercise(ex)) return cardioCard(ex);
     const done = isExDone(ex);
     const collapsed = (done && !expanded.has(ex.id)) || shut.has(ex.id);
-    const last = lastSetsFor(list, exerciseKey(ex.name), date, today);
-    const lastAll = lastLoggedSets(list, exerciseKey(ex.name), date, today); // every set, warm-ups included
+    const src = sourceFor(ex, list); // 1.21: this slot's last time, else similar reps, else an estimate
     const nDone = ex.sets.filter((s) => s.done).length;
-    const art = h('article', { class: `card ex${collapsed ? ' collapsed' : ''}${done ? ' complete' : ''}`, dataset: { exid: ex.id, card: ex.id }, 'aria-label': exLabel(ex.name) });
-    const sub = collapsed && done ? h('span', { class: 'ex-sub ex-summary num' }, formatSetGroups(ex.sets) || `${nDone} sets`, h('span', { class: 'pr-slot' }))
-      : h('span', { class: 'ex-sub' }, (isApplied(ex) ? null : targetText(ex.target)) ?? `${ex.sets.length} set${ex.sets.length === 1 ? '' : 's'}`);
+    const art = h('article', { class: `card ex${collapsed ? ' collapsed' : ''}${done ? ' complete' : ''}`, dataset: { exid: ex.id, card: ex.id }, 'aria-label': `${exLabel(ex.name)}${ex.heavy ? ', heavy' : ''}` });
+    const heavy = ex.heavy ? h('span', { class: 'tag-heavy' }, 'Heavy') : null; // 1.21: a tag from the template; the rep range is as set
+    const sub = collapsed && done ? h('span', { class: 'ex-sub ex-summary num' }, heavy, formatSetGroups(ex.sets) || `${nDone} sets`, h('span', { class: 'pr-slot' }))
+      : h('span', { class: 'ex-sub' }, heavy, (isApplied(ex) ? null : targetText(ex.target)) ?? `${ex.sets.length} set${ex.sets.length === 1 ? '' : 's'}`);
 
     art.append(h('header', { class: 'ex-head' },
       gripButton(ex.id, exLabel(ex.name)),
@@ -935,7 +955,7 @@ export function renderDay(root, date) {
       h('button', { class: 'icon-btn subtle', 'aria-label': `${exLabel(ex.name)} options`, dataset: { fkey: `${ex.id}:more` }, onclick: () => openExerciseSheet(ex) }, icon('more'))),
       // Total volume against last time, and a Volume PR badge (filled in by refreshDerived).
       h('p', { class: 'vol-line', hidden: true }));
-    lastFor.set(ex.id, last);
+    lastFor.set(ex.id, src);
     if (collapsed) return art;
 
     const mech = store.mechanicFor(ex.name);
@@ -951,18 +971,37 @@ export function renderDay(root, date) {
           class: 'chip', dataset: { fkey: `${ex.id}:rest` }, onclick: () => openExerciseSheet(ex),
           'aria-label': `Rest ${formatClock(rest * 1000)} between sets (${{ once: 'this workout only', saved: 'saved for this exercise', day: 'this day' }[restSrc] ?? `${MECHANIC_LABEL[mech]} default`}). Change`,
         }, icon('timer'), h('span', { class: 'num' }, formatClock(rest * 1000))),
-        h('p', { class: 'last-time' }, lastAll
-          ? ['Last ', h('span', { class: 'num' }, lastAll.sets.map((x) => `${x.type === 'warmup' ? 'W ' : ''}${formatSet(x, true)}`).join(', '))]
-          : h('span', { class: 'first-time' }, 'First time. Starting weight?'))),
+        lastLine(src, ex)),
       programNotice(ex),
       ex.note ? h('button', { class: 'ex-note', onclick: () => openExerciseSheet(ex, true) }, icon('note'), h('span', {}, ex.note)) : null,
-      hintLine(ex, last, step),
+      hintLine(ex, src, step),
       h('p', { class: 'pr-line', hidden: true }),
       lock ? h('p', { class: 'lock-hint', id: `lock-${ex.id}` }, icon('lock'), h('span', {}, WARMUP_HINT)) : null,
       h('div', { class: 'sets', role: 'list' }, ex.sets.map((set, i) => setRow(ex, set, i, step, lock, targets[i]))),
       h('button', { class: 'btn ghost small add-set', dataset: { fkey: `${ex.id}:add` }, disabled: lock, onclick: () => addSet(ex) }, icon('plus'), 'Add set'),
     ].filter(Boolean));
     return art;
+  }
+
+  /**
+   * Where an exercise's last time comes from (slots.js): its template slot, else a session at similar reps, else an
+   * estimate. A program's week (follow.js) stays as the program sets it: the latest session of any kind, as before.
+   */
+  function sourceFor(ex, list = store.allSessions()) {
+    return pickSource({ sessions: list, ex, date, today, step: stepOf(ex), ignoreSlots: isApplied(ex) });
+  }
+
+  /** "Last Mon 16 Nov: 200 × 10, …", "Similar reps, Thu 12 Nov: …", "Estimated from your other sets: 160 × 10". */
+  function lastLine(src, ex) {
+    const bodyweight = ex.sets.some((x) => x.type !== 'warmup') && ex.sets.every((x) => x.type === 'warmup' || x.weight === 0);
+    if (!src) return h('p', { class: 'last-time' }, h('span', { class: 'first-time' }, bodyweight ? 'First time, at bodyweight.' : 'First time. Starting weight?'));
+    if (src.kind === 'estimate') {
+      return h('p', { class: 'last-time estimate', dataset: { source: 'estimate' } }, 'Estimated from your other sets: ',
+        h('span', { class: 'num' }, fmtTargetSet(src)));
+    }
+    const label = { slot: `Last ${formatDayTitle(src.date)}: `, range: `Similar reps, ${formatDayTitle(src.date)}: ` }[src.kind] ?? 'Last ';
+    return h('p', { class: 'last-time', dataset: { source: src.kind } }, label,
+      h('span', { class: 'num' }, src.sets.map((x) => `${x.type === 'warmup' ? 'W ' : ''}${formatSet(x, true)}`).join(', ')));
   }
 
   /** "Week 2 applied from your program. Undo": on the card a followed program filled (follow.js). */
@@ -990,11 +1029,15 @@ export function renderDay(root, date) {
     view.querySelector(`[data-fkey="${CSS.escape(`${ex.id}:toggle`)}"]`)?.focus({ preventScroll: true });
   }
 
-  /** Progressive-overload suggestion (rules in progression.js): one compact row, hidden once any set is ticked. */
-  function hintLine(ex, last, step) {
+  /**
+   * Progressive-overload suggestion (rules in progression.js): one compact row, hidden once any set is ticked. From the
+   * same last time as the "Last …" line (1.21), so a heavy day's progress never moves because of a light one. An
+   * estimate has no last time to build on: its numbers are the targets.
+   */
+  function hintLine(ex, src, step) {
     if (hidesSuggestion(ex)) return null; // a program's week is on it: its numbers are the plan
-    if (ex.hintDismissed || date < today || !last || ex.sets.some((s) => s.done)) return null;
-    const sug = suggest(last.sets, ex.target, step, { fmt: (kg) => fmtW(kg), unit: wUnit(), goalNote: (kind) => goalHint(store.state.profile.goal, kind) });
+    if (ex.hintDismissed || date < today || !src?.working || ex.sets.some((s) => s.done)) return null;
+    const sug = suggest(src.working, ex.target, step, { fmt: (kg) => fmtW(kg), unit: wUnit(), goalNote: (kind) => goalHint(store.state.profile.goal, kind) });
     if (!sug) return null;
     const ic = sug.kind === 'drop' ? 'down' : sug.kind === 'repeat' ? 'same' : 'up';
     return h('div', { class: `hint hint-${sug.kind}` },
@@ -1127,8 +1170,9 @@ export function renderDay(root, date) {
     if (when !== 'today' || isCardioExercise(ex)) return [];
     const fromProgram = programTargets(ex); // the program's loads win over "one more than last time"
     if (fromProgram) return fromProgram;
-    const last = lastFor.has(ex.id) ? lastFor.get(ex.id) : lastSetsFor(store.allSessions(), exerciseKey(ex.name), date, today);
-    return setTargets(last?.sets, ex.target, stepOf(ex), ex.sets);
+    const src = lastFor.has(ex.id) ? lastFor.get(ex.id) : sourceFor(ex);
+    if (src?.kind === 'estimate') return estimateTargets(src, ex.sets);
+    return setTargets(src?.working, ex.target, stepOf(ex), ex.sets);
   }
 
   /** The line under a set: "Target 20 × 8", or once ticked "Target hit" / "Target was 20 × 8". */
@@ -1324,6 +1368,36 @@ export function renderDay(root, date) {
     });
   }
 
+  // ---------- "Add cardio" (1.21): any day, a rest day or one with nothing planned too; no template needed ----------
+  function addCardioButton(cls) {
+    return h('button', { class: `${cls} add-cardio`, type: 'button', dataset: { fkey: 'add-cardio' }, onclick: addCardioFlow }, icon('run'), 'Add cardio');
+  }
+
+  /** The cardio activities to pick from. Resolves to a name, or null. */
+  function pickCardio() {
+    return sheet({
+      title: 'Add cardio',
+      build: (close) => h('div', { class: 'menu cardio-pick' }, ACTIVITIES.map((a) => h('button', {
+        class: 'menu-item', type: 'button', dataset: { activity: a.key }, onclick: () => close(a.name),
+      }, icon(a.icon), h('span', {}, a.name)))),
+    });
+  }
+
+  async function addCardioFlow() {
+    const name = await pickCardio();
+    if (!name) return;
+    const cardio = typeById('Cardio');
+    const cardioType = cardio && !cardio.archived ? cardio.id : null; // a rest or empty day becomes a Cardio day
+    const fresh = !session;
+    session = withCardio(session, date, name, cardioType, store.state.settings);
+    trainAnyway = false;
+    if (fresh) { draft = false; await store.addSession(session); await store.syncPrograms(); render(); } else await structural();
+    const ex = session.exercises.at(-1);
+    const card = view.querySelector(`[data-exid="${ex.id}"]`);
+    card?.scrollIntoView({ block: 'center', behavior: reducedMotion() ? 'auto' : 'smooth' });
+    card?.querySelector('[data-fkey$=":min"]')?.focus({ preventScroll: true });
+  }
+
   async function addExerciseFlow() {
     const list = store.allSessions();
     const present = new Set(session.exercises.map((e) => exerciseKey(e.name)));
@@ -1398,17 +1472,15 @@ export function renderDay(root, date) {
       });
     });
     if (barEls) {
-      const total = session.exercises.reduce((n, e) => n + e.sets.length, 0);
-      const done = session.exercises.reduce((n, e) => n + e.sets.filter((s) => s.done).length, 0);
+      const { done, total, text, short } = dayCount(session); // sets, or "1 of 1 cardio" on a day with no sets (1.21)
       const nPR = prSetCount(prs);
-      const text = `${done} of ${total} sets`;
       if (barEls.count.textContent && barEls.count.textContent !== text) {
         barEls.count.classList.remove('bump');
         void barEls.count.offsetWidth; // restart the animation
         barEls.count.classList.add('bump');
       }
       barEls.count.textContent = text;
-      if (mini) mini.count.textContent = `${done}/${total} sets`;
+      if (mini) mini.count.textContent = short;
       barEls.fill.style.width = `${total ? (done / total) * 100 : 0}%`;
       barEls.pr.hidden = !nPR;
       barEls.pr.replaceChildren(icon('trophy'), `${nPR} PR`);

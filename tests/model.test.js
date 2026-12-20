@@ -7,6 +7,7 @@ import {
   parseWeight, parseReps, parseMinutes, normalizeSession, migrateBackup, mergeSessions, newSession, newExercise,
   isSessionEmpty, exerciseKey, upgradeSessionRecord, SCHEMA_VERSION, APP_VERSION, DEFAULT_EXERCISES,
 } from '../js/model.js';
+import { slotId } from '../js/slotdata.js';
 
 test('parseWeight handles decimals, commas and junk', () => {
   assert.equal(parseWeight('22.5'), 22.5);
@@ -177,7 +178,7 @@ test('v1 backup from app 1.1 (schedule/templates in settings) migrates to v2', (
   assert.deepEqual(out.schedule[0].days, { sun: 'Break', mon: 'Push', tue: 'Pull', wed: 'Legs', thu: 'Break', fri: 'Upper', sat: 'Lower' });
   assert.match(out.schedule[0].from, /^2026-11-(19|20)$/); // local date of exportedAt
   assert.deepEqual(out.templates.Push.map((t) => t.name), ['Bench', 'Dips']);
-  assert.deepEqual(out.templates.Push[0], { name: 'Bench', sets: 3, repsMin: 8, repsMax: 12, weightStep: null, restSeconds: null });
+  assert.deepEqual(out.templates.Push[0], { name: 'Bench', sets: 3, repsMin: 8, repsMax: 12, weightStep: null, restSeconds: null, slot: slotId('Push', 'Bench') }); // 1.21: a stable slot
   assert.deepEqual(out.body, []);
   assert.equal(out.templates.Legs[0].name, 'Squat'); // missing types fall back to defaults
   assert.deepEqual(out.settings, { weekStartsOn: 1 });
@@ -192,7 +193,7 @@ test('v2 backup round-trips schedule versions and templates', () => {
   assert.equal(out.schedule.length, 2);
   assert.equal(out.schedule[1].days.wed, null);
   assert.equal(out.schedule[1].days.mon, 'Full body');
-  assert.deepEqual(out.templates.Push[0], { name: 'Bench', sets: 5, repsMin: 6, repsMax: 12, weightStep: null, restSeconds: null }); // swapped range; no step = the default
+  assert.deepEqual(out.templates.Push[0], { name: 'Bench', sets: 5, repsMin: 6, repsMax: 12, weightStep: null, restSeconds: null, slot: slotId('Push', 'Bench') }); // swapped range; no step = the default
   assert.equal(migrateBackup({ schemaVersion: 2, sessions: [] }).schedule, null);
 });
 

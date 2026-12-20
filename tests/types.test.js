@@ -126,7 +126,7 @@ test('bro split: five coloured types, Mon–Fri, templates created, other liftin
   const p = applyPreset(a.types, a.templates, 'ppl');
   assert.deepEqual(p.ids, ['Push', 'Pull', 'Legs']);
   assert.deepEqual(p.ids.map((id) => p.types.find((t) => t.id === id).color), ['red', 'blue', 'gold']);
-  assert.deepEqual(Object.keys(PRESETS), ['ppl', 'ul', 'full', 'bro', 'arnold']);
+  assert.deepEqual(Object.keys(PRESETS), ['ppl', 'ul', 'full', 'bro', 'arnold', 'five']); // 1.21: the 5-day split (tests/fiveday.test.js)
 });
 
 test('presetWeek spreads sessions across the week', () => {

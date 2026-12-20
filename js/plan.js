@@ -1,9 +1,10 @@
 // Weekly plan logic: what's scheduled on a date, building a day from a template, day status, week progress.
 // Pure functions — no DOM, no storage.
 import { BREAK, WEEKDAY_KEYS, isTrainingType, exerciseKey, uid, newSession, cleanNote } from './model.js';
-import { newCardioExercise } from './cardio.js';
+import { newCardioExercise, derive } from './cardio.js';
 import { parseISODate, addDays, startOfWeek } from './dates.js';
-import { lastLoggedSets, isCompleteSet, isLoggedSet } from './stats.js';
+import { isCompleteSet, isLoggedSet, sessionSetCount, sessionVolume } from './stats.js';
+import { pickSource } from './slots.js';
 
 /** The schedule version in force on `date` (latest with from ≤ date), or null before planning began. */
 export function scheduleVersionFor(date, schedule) {
@@ -30,33 +31,39 @@ export function withWeekFrom(schedule, today, days) {
 export const templateFor = (type, templates) => templates?.[type] ?? [];
 
 /**
- * One planned exercise, all sets not done. Weights/reps come from the last logged session:
- * its warm-ups carry over as warm-ups, then `item.sets` working sets (or as many as last time).
- * `item` may be a template item { sets, repsMin, repsMax, weightStep, restSeconds } or null.
- * A cardio item (v12) gives a cardio entry with its default Time filled in, not Done.
+ * One planned exercise, all sets not done. Weights/reps come from its last time (1.21, slots.js pickSource: the same
+ * template slot first, then a session at similar reps; an estimate fills nothing in): its warm-ups carry over as
+ * warm-ups, then `item.sets` working sets (or as many as last time).
+ * `item` may be a template item { sets, repsMin, repsMax, weightStep, restSeconds, slot?, heavy?, note?, bodyweight? } or
+ * null. A cardio item (v12) gives a cardio entry with its default Time filled in, not Done.
  */
 export function plannedExercise(name, item, sessions, date, today) {
   if (item?.kind === 'cardio') return newCardioExercise(name, uid(), item.minutes);
-  const last = lastLoggedSets(sessions, exerciseKey(name), date, today);
-  const warmups = (last?.sets ?? []).filter((s) => s.type === 'warmup');
-  const working = (last?.sets ?? []).filter((s) => s.type !== 'warmup');
+  const target = item ? { sets: item.sets, repsMin: item.repsMin, repsMax: item.repsMax } : null;
+  const last = pickSource({ sessions, ex: { name, slot: item?.slot, target }, date, today });
+  const logged = last?.sets ?? []; // none for an estimate: it's a suggestion, shown as one
+  const warmups = logged.filter((s) => s.type === 'warmup');
+  const working = logged.filter((s) => s.type !== 'warmup');
   const count = Math.max(1, item?.sets ?? working.length ?? 1);
+  const blank = item?.bodyweight ? 0 : null; // a bodyweight exercise starts at 0 (= bodyweight)
   const sets = [
     ...warmups.map((s) => ({ weight: s.weight, reps: s.reps, done: false, type: 'warmup' })),
     ...Array.from({ length: count }, (_, i) => {
       const src = working[i] ?? working[working.length - 1];
-      return { weight: src?.weight ?? null, reps: src?.reps ?? null, done: false, type: src?.type === 'failure' ? 'failure' : 'working' };
+      return { weight: src?.weight ?? blank, reps: src?.reps ?? null, done: false, type: src?.type === 'failure' ? 'failure' : 'working' };
     }),
   ];
   return {
     id: uid(),
     name,
-    target: item ? { sets: item.sets, repsMin: item.repsMin, repsMax: item.repsMax } : null,
+    target,
     weightStep: item?.weightStep ?? null,
     restSeconds: item?.restSeconds ?? null,
     hintDismissed: false,
-    note: lastNoteFor(sessions, exerciseKey(name), date, today),
+    note: lastNoteFor(sessions, exerciseKey(name), date, today) || cleanNote(item?.note ?? ''),
     sets,
+    ...(item?.slot ? { slot: item.slot } : {}), // 1.21: which planned exercise this is (slotdata.js)
+    ...(item?.heavy ? { heavy: true } : {}),
   };
 }
 
@@ -81,7 +88,7 @@ export function copySessionTo(source, date, sessions, settings, today) {
     // A cardio entry is copied as an empty one to fill in on the day.
     if (ex.kind === 'cardio') return newCardioExercise(ex.name, uid());
     const workingCount = Math.max(1, ex.sets.filter((x) => x.type !== 'warmup').length);
-    const item = { ...(ex.target ?? {}), sets: workingCount, weightStep: ex.weightStep, restSeconds: ex.restSeconds };
+    const item = { ...(ex.target ?? {}), sets: workingCount, weightStep: ex.weightStep, restSeconds: ex.restSeconds, slot: ex.slot, heavy: ex.heavy };
     const planned = plannedExercise(ex.name, item, sessions, date, today);
     planned.target = ex.target ? { ...ex.target } : null;
     const own = ex.sets.filter(isLoggedSet);
@@ -103,11 +110,17 @@ export function exercisesFromTemplate(type, templates, sessions, date, today) {
 /**
  * Template item for an exercise: from this type's template first, otherwise any template that has it
  * (so a Deadlift added by hand still gets its rest time and step). null if none.
+ * One from another type's template comes without its slot and Heavy tag (1.21): it's not that planned exercise.
  */
 export function templateItemFor(type, name, templates) {
   const key = exerciseKey(name);
   const find = (list) => list?.find((t) => t.kind !== 'cardio' && exerciseKey(t.name) === key) ?? null;
-  return find(templates?.[type]) ?? Object.values(templates ?? {}).map(find).find(Boolean) ?? null;
+  const own = find(templates?.[type]);
+  if (own) return own;
+  const other = Object.values(templates ?? {}).map(find).find(Boolean);
+  if (!other) return null;
+  const { slot, heavy, ...rest } = other;
+  return rest;
 }
 
 export const restSecondsFor = (ex, settings) => ex.restSeconds ?? settings.defaultRestSeconds ?? 90;
@@ -140,6 +153,71 @@ export function dayStatus(date, session, schedule, today) {
   if (!type) return { state: 'none', type: null, sched };
   if (type === BREAK) return { state: 'break', type, sched };
   return { state: date < today ? 'missed' : 'planned', type, sched, fromSession: !!session?.type };
+}
+
+// ---------------------------------------------------------------------------
+// Cardio-only workouts (1.21). A day with only cardio is a workout like any other: isCompleted above already counts a
+// finished cardio entry, so the calendar, streak, consistency and stats see it. These are the Day screen's pieces.
+// ---------------------------------------------------------------------------
+
+const cardioOf = (session) => (session?.exercises ?? []).filter((e) => e.kind === 'cardio');
+
+/**
+ * The finish sheet's numbers: { sets, planned (working sets), volume, cardio: [{ name, minutes, distanceKm }] (finished
+ * entries), minutes, distanceKm, withDistance, cardioOnly, canFinish }. canFinish: a ticked set or a finished cardio entry
+ * (Done needs its time). The warm-up alone is not a workout. Distance includes one worked out from Time and Speed.
+ */
+export function workoutSummary(session) {
+  const exercises = session?.exercises ?? [];
+  const sets = session ? sessionSetCount(session) : 0;
+  const planned = exercises.reduce((n, e) => n + (e.sets ?? []).filter((x) => x.type !== 'warmup').length, 0);
+  const cardio = cardioOf(session).filter((e) => e.cardio?.done && e.cardio.minutes != null)
+    .map((e) => ({ name: e.name, minutes: e.cardio.minutes, distanceKm: derive(e.cardio).distanceKm }));
+  const withDistance = cardio.filter((c) => c.distanceKm != null);
+  return {
+    sets, planned, volume: session ? sessionVolume(session) : 0, cardio,
+    minutes: Math.round(cardio.reduce((n, c) => n + c.minutes, 0) * 10) / 10,
+    distanceKm: Math.round(withDistance.reduce((n, c) => n + c.distanceKm, 0) * 100) / 100,
+    withDistance: withDistance.length,
+    cardioOnly: sets === 0 && cardio.length > 0,
+    canFinish: sets > 0 || cardio.length > 0,
+  };
+}
+
+/** The Day header's count: sets ("3 of 12 sets"), or for a day with cardio and no sets, its entries ("1 of 2 cardio"). */
+export function dayCount(session) {
+  const exercises = session?.exercises ?? [];
+  const total = exercises.reduce((n, e) => n + (e.sets?.length ?? 0), 0);
+  const cardio = cardioOf(session);
+  if (!total && cardio.length) {
+    const done = cardio.filter((e) => e.cardio?.done).length;
+    return { done, total: cardio.length, text: `${done} of ${cardio.length} cardio`, short: `${done}/${cardio.length} cardio` };
+  }
+  const done = exercises.reduce((n, e) => n + (e.sets ?? []).filter((x) => x.done).length, 0);
+  return { done, total, text: `${done} of ${total} sets`, short: `${done}/${total} sets` };
+}
+
+/**
+ * "Add cardio" (any day, no template needed): the day with a new cardio entry at the end. With no day yet, or a logged
+ * rest day, it becomes a day of `cardioType` (the Cardio type's id, or null = a workout without a type); a training day
+ * keeps its type. Returns the session (a new one, or `session` changed in place) and never ticks anything.
+ */
+export function withCardio(session, date, name, cardioType, settings) {
+  const s = session ?? newSession(date, settings, cardioType);
+  if (s.type === BREAK) { s.type = cardioType; s.startedAt = null; s.finishedAt = null; }
+  s.exercises = [...(s.exercises ?? []), newCardioExercise(name, uid())];
+  return s;
+}
+
+/**
+ * When ticking cardio Done (or starting its timer) on today starts the workout clock: the entry's running timer start,
+ * or now minus its time (so a 30-minute run ticked at the end counts its 30 minutes). null = the clock already runs.
+ */
+export function cardioClockStart(session, ex, now = Date.now()) {
+  if (session?.startedAt) return null;
+  const c = ex?.cardio ?? {};
+  if (c.timerStartedAt) return c.timerStartedAt;
+  return c.minutes > 0 ? now - Math.round(c.minutes * 60000) : now;
 }
 
 /**

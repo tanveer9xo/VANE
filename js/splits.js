@@ -1,7 +1,8 @@
 // Saved splits (schema v10): "Save as my split" snapshots of the current week. Pure functions.
 //
 //   { id, name, days: { sun…sat: typeId | 'Break' | null }, types: [{ id, name, short, color, kind }],
-//     templates: { typeId: [{ name, sets, repsMin, repsMax, weightStep, restSeconds } | { name, kind: 'cardio', minutes }] },
+//     templates: { typeId: [{ name, sets, repsMin, repsMax, weightStep, restSeconds, slot?, heavy?, note?, bodyweight? }
+//                           | { name, kind: 'cardio', minutes }] },   (1.21 fields: slotdata.js)
 //     createdAt, updatedAt }   (cardio items: v12)
 //
 // A snapshot keeps the type ids, so applying it lines the week up with your history; each type's name, short
@@ -9,6 +10,7 @@
 // Applying never touches logged workouts or past days: the week changes from today (store.saveWeek).
 import { BREAK, PALETTE_KEYS } from './types.js';
 import { isCardioItem, normalizeCardioItem } from './cardio.js';
+import { itemExtras } from './slotdata.js';
 
 export const MAX_SPLITS = 10;
 const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
@@ -24,6 +26,7 @@ const cleanItem = (x) => {
   return {
     name, sets: intIn(x?.sets, 1, 20) ?? 3, repsMin: intIn(x?.repsMin, 1, 100), repsMax: intIn(x?.repsMax, 1, 100),
     weightStep: Number.isFinite(step) && step >= 0.25 && step <= 50 ? step : null, restSeconds: intIn(x?.restSeconds, 10, 900),
+    ...itemExtras(x), // 1.21: slot, heavy, note, bodyweight
   };
 };
 

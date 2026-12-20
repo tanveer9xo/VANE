@@ -311,7 +311,8 @@ const exNames = () => ev(`[...document.querySelectorAll('.ex .ex-name')].map(e=>
 check((await exNames())[0] === 'DB Chest Press' && (await exNames())[1] === 'Barbell Row', 'Upper template loaded');
 check((await text('.ex[data-exid] .last-time')).includes('32.5 × 8, 32.5 × 7'), `last time spaced: "${await text('.ex .last-time')}"`);
 check((await ev(`document.querySelector('.ex:nth-child(2 of .ex) .hint-text span')?.textContent`)) === 'Last time: 8, 8, 8 reps.', `hint reason lists last time's reps ("${await ev(`document.querySelector('.ex:nth-child(2 of .ex) .hint-text span')?.textContent`)}")`);
-check((await text('.ex:nth-child(2 of .ex) .last-time')) === 'Last 40 × 8, 40 × 8, 40 × 8', `"Last" row shows every set (${await text('.ex:nth-child(2 of .ex) .last-time')})`);
+// 1.21: the imported days are from before slots, so the last time is the latest session at similar reps (slots.js).
+check((await text('.ex:nth-child(2 of .ex) .last-time')) === 'Similar reps, Fri 13 Nov: 40 × 8, 40 × 8, 40 × 8', `"Last" row shows every set, and where it's from (${await text('.ex:nth-child(2 of .ex) .last-time')})`);
 const rowBg = (sel) => ev(`getComputedStyle(document.querySelector(${J(sel)})).backgroundColor`);
 const tickBg = (sel) => ev(`getComputedStyle(document.querySelector(${J(sel)}).querySelector('.tick-ic')).backgroundColor`);
 // Third exercise has no history → empty weight: can't be ticked.
@@ -1353,7 +1354,7 @@ await ev(`import('./js/store.js').then(async (m) => { await m.saveNutrition({ bi
 // ---------------- session types: a bro-split week of five coloured types ----------------
 await go('#/plan');
 check(await exists('#types .type-list') && (await ev(`[...document.querySelectorAll('#types .type-row strong')].map(x=>x.textContent).join(',')`)) === 'Push,Pull,Legs,Upper,Lower,Full body,Cardio,Other', 'Planner → Session types lists the built-ins');
-check(await ev(`[...document.querySelectorAll('.preset-btns .btn')].map(b=>b.textContent).join('|') === 'Push/Pull/Legs|Upper/Lower|Full body|Bro split|Arnold split'`), 'presets: PPL, Upper/Lower, Full body, Bro split, Arnold split');
+check(await ev(`[...document.querySelectorAll('.preset-btns .btn')].map(b=>b.textContent).join('|') === 'Push/Pull/Legs|Upper/Lower|Full body|Bro split|Arnold split|5-day split'`), 'presets: PPL, Upper/Lower, Full body, Bro split, Arnold split, 5-day split (1.21)');
 const cellOf = (d) => ev(`(()=>{const a=document.querySelector('.cal-day[href="#/day/${d}"]'); const p=a.querySelector('.plate'); return [...p.classList].filter(c=>/^t-/.test(c)).join('')+'|'+(a.querySelector('.plate-label')?.textContent ?? '')})()`);
 // Before the preset: one future day only looked at, one edited (so it has a record of its own).
 await go('#/day/2026-11-24');
@@ -3067,6 +3068,233 @@ check(externalRequests.length === 0, `no network calls outside the app${external
   }
   await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
   await ev(`import('./js/store.js').then(async (m) => { await m.saveSettings({ programs: {} }); await m.setSavedRest('Deadlift', { restSeconds: null }); for (const d of ['2026-11-13', ${J(TODAY)}, ${J(SAT)}]) if (m.getSession(d)) await m.deleteSession(d); return true; })`);
+}
+
+// ---------------- 1.21: the 5-day split, targets by slot (heavy vs light day), cardio-only days ----------------
+{
+  const [MON, WED, THU, SUN] = ['2026-11-23', '2026-11-25', '2026-11-26', '2026-11-22'];
+  const IDS = { mon: 't-5day-legs-shoulders-a', tue: 't-5day-back-biceps', wed: 't-5day-chest-triceps', thu: 't-5day-legs-shoulders-b', fri: 't-5day-chest-back-arms' };
+  await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+  await ev(`Promise.all([import('./js/store.js'), import('./js/timer.js')]).then(async ([m, t]) => { t.stopRest(); await m.saveProfile({ units: 'kg' }, { applySplit: false }); await m.saveSettings({ programs: {}, requireWarmup: false }); if (m.getSession(${J(TODAY)})) await m.deleteSession(${J(TODAY)}); return true; })`);
+  const before = await store('({ types: m.state.types, templates: m.state.templates, schedule: m.state.schedule })');
+
+  // ---- Part 1: a selectable split; nothing changes until you pick it ----
+  await go('#/');
+  await go('#/plan');
+  check((await text('.preset-btns [data-preset="five"]')) === '5-day split', 'Planner → Start from a split: a “5-day split” button');
+  await click('.preset-btns [data-preset="five"]');
+  await sleep(300);
+  const msg = await text('dialog[open] .dialog-msg, dialog[open] p');
+  check(/5-day: Legs \+ Shoulders \/ Back \+ Biceps \/ Chest \+ Triceps \/ Legs \+ Shoulders \/ Chest \+ Back \+ Arms/.test(await text('dialog[open]')) && /Mon Legs \+ Shoulders A, Tue Back \+ Biceps, Wed Chest \+ Triceps, Thu Legs \+ Shoulders B, Fri Chest \+ Back \+ Arms; Sat and Sun rest/.test(await text('dialog[open]')), `the confirm says what it does (“${msg?.slice(0, 80)}…”)`);
+  await click('dialog[open] button[value=cancel]');
+  await sleep(300);
+  check(J(await store('({ types: m.state.types, templates: m.state.templates, schedule: m.state.schedule })')) === J(before), 'Cancel: types, templates and the week are exactly as before');
+  await click('.preset-btns [data-preset="five"]');
+  await sleep(300);
+  await click('dialog[open] button[value=ok]');
+  await sleep(800);
+  const after = await store('({ types: m.state.types, templates: m.state.templates, schedule: m.state.schedule })');
+  const wk = after.schedule.at(-1);
+  check(wk.from === TODAY && J(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((d) => wk.days[d])) === J([IDS.mon, IDS.tue, IDS.wed, IDS.thu, IDS.fri, 'Break', 'Break']), 'applied: Mon–Fri the five days, Sat and Sun rest, from today');
+  check(after.schedule.slice(0, -1).every((v, i) => J(v) === J(before.schedule.filter((x) => x.from < TODAY)[i])), 'earlier weeks of the plan are unchanged');
+  check(Object.keys(before.templates).every((id) => Object.values(IDS).includes(id) || J(after.templates[id]) === J(before.templates[id])), 'every one of your templates is unchanged');
+  const names = after.types.filter((t) => Object.values(IDS).includes(t.id)).map((t) => t.name);
+  check(names.length === 5 && names.includes('Legs + Shoulders A') && names.includes('Legs + Shoulders B') && names.includes('Chest + Back + Arms'), `five types of its own (${names.join(', ')})`);
+  // A name you already use (not archived) is never taken over: the split's own type gets “(5-day)”.
+  const clash = (n) => before.types.some((t) => !t.archived && t.name.toLowerCase() === n.toLowerCase());
+  const expectName = (n) => (clash(n) ? `${n} (5-day)` : n);
+  const keptOwn = before.types.every((t) => { const a = after.types.find((x) => x.id === t.id); return a && a.name === t.name && a.short === t.short && a.archived === t.archived; });
+  check(['Back + Biceps', 'Chest + Triceps', 'Legs + Shoulders A'].every((n) => names.includes(expectName(n))) && keptOwn,
+    `your own types keep their names and ids (a clash gets “(5-day)”: ${['Back + Biceps', 'Chest + Triceps'].map(expectName).join(', ')})`);
+  const expected = await ev(`import('./js/types.js').then(t => JSON.stringify(Object.fromEntries(t.FIVE_DAY.types.map(d => [d.id, d.items.map(i => [i.name, i.kind ?? 'lift', i.sets ?? i.minutes, i.repsMin ?? null, i.repsMax ?? null, !!i.heavy, i.note ?? ''])]))))`);
+  const got = J(Object.fromEntries(Object.values(IDS).map((id) => [id, after.templates[id].map((i) => [i.name, i.kind ?? 'lift', i.sets ?? i.minutes, i.repsMin ?? null, i.repsMax ?? null, !!i.heavy, i.note ?? ''])])));
+  check(got === expected, 'each day’s template is the split’s, item for item (sets, reps, Heavy, notes, Treadmill 20 min)');
+  check(Object.values(IDS).every((id) => after.templates[id].filter((i) => i.kind !== 'cardio').every((i) => /^sl-/.test(i.slot))) && after.templates[IDS.mon][0].slot !== after.templates[IDS.thu][0].slot, 'every item has a slot; Monday’s and Thursday’s Leg Press are different slots');
+  // The Heavy toggle in the Planner.
+  await go('#/');
+  await go('#/plan');
+  await ev(`[...document.querySelectorAll('.tpl-types input')].find(i => i.value === ${J(IDS.mon)}).click(); true`);
+  await sleep(300);
+  check(J(await ev(`[...document.querySelectorAll('.tpl-list .tpl-item:not(.tpl-cardio)')].map(li => li.querySelector('.heavy-toggle').getAttribute('aria-pressed'))`)) === J(['true', 'false', 'false', 'false', 'false', 'true', 'false']), 'Planner: Leg Press and the shoulder press are tagged Heavy on Monday');
+  await click('.tpl-list .tpl-item:nth-child(3) .heavy-toggle');
+  await sleep(400);
+  check((await store(`m.state.templates[${J(IDS.mon)}][2].heavy`)) === true, 'tapping Heavy tags an item (saved)');
+  await click('.tpl-list .tpl-item:nth-child(3) .heavy-toggle');
+  await sleep(400);
+  check((await store(`m.state.templates[${J(IDS.mon)}][2].heavy ?? null`)) === null, '…and again untags it');
+
+  // ---- Part 2: targets by slot ----
+  const slotOf = (day, name) => after.templates[IDS[day]].find((i) => i.name === name).slot;
+  const seed = J([
+    ['2026-11-09', IDS.mon, 'Leg Press', slotOf('mon', 'Leg Press'), [[100, 10, 'warmup'], [200, 9], [200, 9], [200, 8]]],
+    ['2026-11-12', IDS.thu, 'Leg Press', slotOf('thu', 'Leg Press'), [[160, 12], [160, 12], [160, 11], [160, 11]]],
+    ['2026-11-16', IDS.mon, 'Leg Press', slotOf('mon', 'Leg Press'), [[100, 10, 'warmup'], [200, 10], [200, 10], [200, 10]]],
+    ['2026-11-19', IDS.thu, 'Leg Press', slotOf('thu', 'Leg Press'), [[165, 11], [165, 11], [165, 11], [165, 10]]],
+    ['2026-11-13', IDS.fri, 'Incline DB Press', slotOf('fri', 'Incline DB Press'), [[30, 12], [30, 12], [30, 12]]],
+    ['2026-11-18', IDS.wed, 'Incline DB Press', slotOf('wed', 'Incline DB Press'), [[40, 6], [40, 6], [40, 5], [40, 5]]],
+    // Old days without slots: a shoulder press at 8 reps (fallback 2 for Monday’s 6–10), one at 20 (not similar)
+    ['2026-11-05', 'Push', 'Machine Shoulder (Military) Press', null, [[50, 8], [50, 8], [50, 7]]],
+    ['2026-11-06', 'Push', 'Machine Shoulder (Military) Press', null, [[30, 20], [30, 20], [30, 20]]],
+    // Only a 20-rep day of the pronated row: Tuesday’s 8–10 gets an estimate (fallback 3)
+    ['2026-11-03', 'Pull', 'Pronated Machine Row', null, [[40, 20], [40, 20], [40, 20]]],
+  ]);
+  await ev(`Promise.all([import('./js/store.js'), import('./js/model.js')]).then(async ([m, model]) => {
+    for (const [date, type, name, slot, sets] of ${seed}) {
+      const s = m.getSession(date) ?? model.newSession(date, m.state.settings, type);
+      s.exercises = s.exercises.filter((e) => e.name !== name);
+      const ex = model.newExercise(name, sets.map(([weight, reps, t]) => ({ weight, reps, type: t ?? 'working' })));
+      ex.sets.forEach((x) => { x.done = true; });
+      if (slot) ex.slot = slot;
+      s.exercises.push(ex);
+      s.finishedAt = s.finishedAt ?? Date.now();
+      if (m.getSession(date)) await m.saveNow(s); else await m.addSession(s);
+    }
+    return true; })`);
+  const exCard = (name) => ev(`(()=>{
+    const c = [...document.querySelectorAll('.day-view .ex')].find(x => x.querySelector('.ex-name')?.title === ${J(name)} || x.querySelector('.ex-name')?.textContent === ${J(name)});
+    if (!c) return null;
+    return { heavy: !!c.querySelector('.ex-sub .tag-heavy'), last: c.querySelector('.last-time')?.textContent ?? null, source: c.querySelector('.last-time')?.dataset.source ?? null,
+      hint: c.querySelector('.hint .hint-text strong')?.textContent ?? null, w: [...c.querySelectorAll('.set-row')].map(r => r.querySelector('.num-input').value), targets: [...c.querySelectorAll('.set-target:not([hidden])')].map(t => t.textContent) };
+  })()`);
+  const openDay = async (date) => { await go('#/'); await go(`#/day/${date}`); await sleep(300); };
+  const step = await store('m.state.settings.weightStep');
+  const kg = (n) => String(Number(n.toFixed(2)));
+  await openDay(MON);
+  let c = await exCard('Leg Press');
+  check(c?.heavy && /^Last Mon 16 Nov: W 100 × 10, 200 × 10, 200 × 10, 200 × 10$/.test(c.last) && c.source === 'slot', `Mon (heavy): Heavy tag, “${c?.last}”`);
+  check(c.hint === `Try +${kg(step)} kg: ${kg(200 + step)} × 8` && J(c.w) === J(['100', '200', '200', '200']), `Mon: the hint and pre-fill follow Monday (“${c.hint}”, ${J(c.w)})`);
+  await openDay(THU);
+  c = await exCard('Leg Press');
+  check(!c.heavy && /^Last Thu 19 Nov: 165 × 11/.test(c.last) && c.hint === 'Aim for +1 rep at 165 kg' && J(c.w) === J(['165', '165', '165', '165']), `Thu (light): its own last time, hint and weights (“${c.last}”, “${c.hint}”)`);
+  await openDay(MON);
+  c = await exCard('Machine Shoulder (Military) Press');
+  check(c?.heavy && c.source === 'range' && /^Similar reps, Thu 5 Nov: 50 × 8, 50 × 8, 50 × 7$/.test(c.last) && J(c.w) === J(['50', '50', '50']), `fallback 2, no slot history yet: the 8-rep day, not the 20-rep one (“${c?.last}”)`);
+  const est = await ev(`import('./js/slots.js').then(s => s.estimateWeight(40 * (1 + 20 / 30), 10, ${step}))`);
+  await openDay('2026-11-24');
+  c = await exCard('Pronated Machine Row');
+  check(c?.source === 'estimate' && c.last === `Estimated from your other sets: ${est} × 10` && c.w.every((v) => v === '') && c.hint === null, `fallback 3: “${c?.last}”, the weights left empty (a suggestion, not something you did)`);
+  // Today is Friday (Chest + Back + Arms): the light Incline DB Press, with next-set targets from Friday’s slot.
+  await openDay(TODAY);
+  c = await exCard('Incline DB Press');
+  check(/^Last Fri 13 Nov: 30 × 12/.test(c.last) && c.hint === `Try +${kg(step)} kg: ${kg(30 + step)} × 8` && J(c.targets) === J(Array(3).fill(`Target ${kg(30 + step)} × 8`)), `today (light day): last time, hint and targets from Friday (${J(c.targets)})`);
+  await openDay(WED);
+  c = await exCard('Incline DB Press');
+  check(c.heavy && /^Last Wed 18 Nov: 40 × 6, 40 × 6, 40 × 5, 40 × 5$/.test(c.last) && c.hint === 'Aim for +1 rep at 40 kg', `Wed (heavy): Wednesday’s 40 kg, not Friday’s 30 (“${c.hint}”)`);
+  c = await exCard('Pushups');
+  check(c && J(c.w) === J(['0', '0', '0']) && (await ev(`[...document.querySelectorAll('.day-view .ex')].find(x => x.querySelector('.ex-name').textContent === 'Pushups').querySelector('.ex-note')?.textContent.trim()`)) === 'Every set to failure', 'push-ups: bodyweight (0), the note “Every set to failure”');
+  for (const width of [320, 360, 412]) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 780, deviceScaleFactor: 2, mobile: true });
+    await openDay(MON);
+    await ev(`[...document.querySelectorAll('.day-view .ex')][0].scrollIntoView({ block: 'start' }); window.scrollBy(0, -60); true`);
+    await sleep(200);
+    const over = await overflowing();
+    const cut = await ev(`[...document.querySelectorAll('.ex .ex-sub, .ex .last-time, .ex .tag-heavy')].filter(e => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map(e => e.textContent)`);
+    check((await ev('document.documentElement.scrollWidth <= innerWidth')) && !over.length && !cut.length, `${width} px heavy day: the Heavy tag and “Last …” fit${over.length || cut.length ? ` (${J({ over, cut })})` : ''}`);
+    await shot(`87-slots-heavy-${width}`);
+    await openDay('2026-11-24');
+    await ev(`[...document.querySelectorAll('.day-view .ex')].find(x => x.querySelector('.last-time.estimate')).scrollIntoView({ block: 'center' }); true`);
+    await sleep(200);
+    check((await ev('document.documentElement.scrollWidth <= innerWidth')) && !(await overflowing()).length, `${width} px estimate line fits`);
+    await shot(`88-slots-estimate-${width}`);
+  }
+  await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+
+  // ---- Part 3: cardio-only days ----
+  // Nothing logged: the safe message, and no finish.
+  await openDay(TODAY);
+  await click('.finish-btn');
+  await sleep(300);
+  check(/Nothing done yet\. Tick a set or mark a cardio entry Done\./.test(await text('dialog[open]')), 'Finish with nothing done: the safe message');
+  await click('dialog[open] button[type=submit]');
+  await sleep(300);
+  check((await sessionOf(TODAY))?.finishedAt == null, '…and the workout is not finished');
+  await ev(`document.querySelector('dialog[open]')?.close(); true`);
+  await sleep(200);
+  // Today: only the treadmill of a lifting day.
+  await openDay(TODAY);
+  const tm = '.cardio-card[aria-label="Treadmill, cardio"]';
+  check((await ev(`document.querySelector('${tm} [data-fkey$=":min"]').value`)) === '20', 'the template’s Treadmill comes with 20 min');
+  await click(`${tm} .cardio-done`);
+  await sleep(500);
+  const s1 = await sessionOf(TODAY);
+  const clockFrom = Math.round((await ev('Date.now()') - s1.startedAt) / 60000);
+  check(s1.startedAt && clockFrom === 20 && !(await ev(`document.querySelector('.hero-clock').hidden`)), `ticking cardio starts the workout clock (from when it began: ${clockFrom} min ago)`);
+  check(/^0 of \d+ sets$/.test(await text('.hero-count')), `a day with sets still counts sets (“${await text('.hero-count')}”)`);
+  await click('.finish-btn');
+  await sleep(300);
+  check(!/Nothing done yet/.test(await text('dialog[open]')) && /Treadmill 20 min/.test(await text('dialog[open] .fin-cardio')), 'Finish: allowed with only the treadmill done');
+  await click('dialog[open] button[type=submit]');
+  await sleep(600);
+  check((await sessionOf(TODAY))?.finishedAt > 0 && (await waitToast(/Nice, workout finished\./)), 'a lifting day with only cardio done is finished');
+  // A past break day: Add cardio, no template needed.
+  const pastBreak = await ev(`Promise.all([import('./js/store.js'), import('./js/plan.js'), import('./js/dates.js')]).then(([m, p, d]) => { for (let i = 1; i < 60; i++) { const x = d.addDays(${J(TODAY)}, -i); if (!m.getSession(x) && ['break', 'none'].includes(p.dayStatus(x, null, m.state.schedule, ${J(TODAY)}).state)) return x; } return null; })`);
+  const countsBefore = await ev(`Promise.all([import('./js/store.js'), import('./js/plan.js')]).then(([m, p]) => ({ streak: p.currentStreak(m.getSession, m.state.schedule, ${J(TODAY)}), done: m.allSessions().filter(s => s.date <= ${J(TODAY)} && p.isCompleted(s)).length }))`);
+  await openDay(pastBreak);
+  check(await exists('.day-view .add-cardio'), `a past ${pastBreak} with nothing planned or a break: “Add cardio” is offered`);
+  await shot('89-add-cardio-rest-day');
+  await click('.day-view .add-cardio');
+  await sleep(300);
+  check(J(await ev(`[...document.querySelectorAll('dialog[open] .cardio-pick .menu-item')].map(b => b.textContent.trim())`)) === J(['Treadmill', 'Walking', 'Running', 'Jogging', 'Cycling', 'Rowing', 'Stairs', 'Other cardio']), 'the cardio activities to pick from (Running is outdoor running)');
+  await click('dialog[open] [data-activity="running"]');
+  await sleep(500);
+  const run = '.cardio-card[aria-label="Running, cardio"]';
+  check((await exists(run)) && (await sessionOf(pastBreak))?.type === 'Cardio', 'a Running entry on a Cardio day, without a template');
+  check((await text('.hero-count')) === '0 of 1 cardio', `the header counts cardio, not “0 sets” (“${await text('.hero-count')}”)`);
+  await setValue(`${run} [data-fkey$=":min"]`, '30');
+  await setValue(`${run} [data-fkey$=":distanceKm"]`, '5');
+  await click(`${run} .cardio-done`);
+  await sleep(600);
+  const fin = await sessionOf(pastBreak);
+  check(fin.finishedAt > 0 && fin.startedAt == null, 'its only entry done: finished (the clock only runs on today)');
+  await click('.finished-row .btn');
+  await sleep(300);
+  const sum = await ev(`[...document.querySelectorAll('dialog[open] .summary dt')].map(d => d.textContent + ' ' + d.nextElementSibling.textContent)`);
+  check(J(sum) === J(['Duration Not timed', 'Cardio 30 min', 'Distance 5 km']) && !/sets|Volume/.test(await text('dialog[open] .summary')), `the summary reads as cardio: ${J(sum)}`);
+  await shot('90-cardio-summary');
+  await ev(`document.querySelector('dialog[open]')?.close(); true`);
+  await sleep(200);
+  const countsAfter = await ev(`Promise.all([import('./js/store.js'), import('./js/plan.js')]).then(([m, p]) => ({ streak: p.currentStreak(m.getSession, m.state.schedule, ${J(TODAY)}), done: m.allSessions().filter(s => s.date <= ${J(TODAY)} && p.isCompleted(s)).length, status: p.dayStatus(${J(pastBreak)}, m.getSession(${J(pastBreak)}), m.state.schedule, ${J(TODAY)}).state }))`);
+  check(countsAfter.status === 'done' && countsAfter.done === countsBefore.done + 1, `counts as a workout (${countsBefore.done} → ${countsAfter.done}), done on the calendar`);
+  await go(`#/cal/${pastBreak.slice(0, 7)}`);
+  await sleep(300);
+  check(await exists(`.cal-day[href="#/day/${pastBreak}"] .plate.p-done`), 'the calendar day shows as done');
+  await go('#/progress/~consistency');
+  await sleep(300);
+  check(Number(await text('#streak-day')) === countsAfter.streak, `Progress → Consistency: day streak ${await text('#streak-day')}`);
+  await go('#/settings');
+  await sleep(300);
+  check(await ev(`[...document.querySelectorAll('.stat')].some(s => s.querySelector('dt')?.textContent === 'Workouts' && Number(s.querySelector('.stat-v').textContent) === ${countsAfter.done})`), 'Settings → Stats: the workout count includes it');
+  check((await store(`m.allSessions().filter(s => s.date === ${J(pastBreak)}).flatMap(s => s.exercises).length`)) === 1, 'nothing else was added to that day');
+  // Add cardio on a (future) rest day and from a training day’s list.
+  await openDay(SUN);
+  await click('.day-view .add-cardio');
+  await sleep(300);
+  await click('dialog[open] [data-activity="cycling"]');
+  await sleep(500);
+  check((await exists('.cardio-card[aria-label="Cycling, cardio"]')) && !(await exists('.finish-btn')), 'Sun (rest): Add cardio plans a ride (no Finish on a future day)');
+  for (const width of [320, 360, 412]) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 780, deviceScaleFactor: 2, mobile: true });
+    await openDay(MON);
+    await ev(`document.querySelector('.add-rows').scrollIntoView({ block: 'center' }); true`);
+    await sleep(200);
+    const small = await ev(`[...document.querySelectorAll('.add-rows button')].filter(b => b.getBoundingClientRect().height < 44).length`);
+    const cut = await ev(`[...document.querySelectorAll('.add-rows button')].filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.textContent)`);
+    check((await ev('document.documentElement.scrollWidth <= innerWidth')) && !small && !cut.length, `${width} px: Add exercise and Add cardio side by side, ≥ 44 px, nothing cut${cut.length ? ` (${J(cut)})` : ''}`);
+    await shot(`91-add-rows-${width}`);
+    await openDay(pastBreak);
+    await click('.finished-row .btn');
+    await sleep(300);
+    check((await ev('document.documentElement.scrollWidth <= innerWidth')) && !(await overflowing()).length, `${width} px cardio summary fits`);
+    await shot(`92-cardio-summary-${width}`);
+    await ev(`document.querySelector('dialog[open]')?.close(); true`);
+    await sleep(200);
+  }
+  await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+  // Backups: the slot, Heavy and the cardio-only day survive export → import.
+  const exp = await store('m.exportPayload()');
+  check(exp.templates[IDS.mon][0].heavy === true && /^sl-/.test(exp.templates[IDS.mon][0].slot) && exp.sessions.find((s) => s.date === '2026-11-16').exercises.find((e) => e.name === 'Leg Press').slot === slotOf('mon', 'Leg Press'), 'JSON export carries slots and Heavy');
+  const back = await ev(`import('./js/model.js').then(m => { const b = m.migrateBackup(JSON.parse(${J(JSON.stringify(exp))}), ${J(TODAY)}); return JSON.stringify({ heavy: b.templates[${J(IDS.mon)}][0].heavy, slot: b.sessions.find(s => s.date === '2026-11-16').exercises.find(e => e.name === 'Leg Press').slot, run: b.sessions.find(s => s.date === ${J(pastBreak)}).exercises[0].cardio }); })`);
+  check(back === J({ heavy: true, slot: slotOf('mon', 'Leg Press'), run: { minutes: 30, distanceKm: 5, speedKmh: null, incline: null, kcal: null, done: true, timerStartedAt: null } }), 'and import reads them back exactly');
 }
 
 // ---------------- home-screen icon (a preview page: the real launcher draws the installed icon) ----------------
