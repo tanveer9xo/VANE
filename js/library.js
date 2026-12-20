@@ -168,6 +168,8 @@ export function normalizeCatalogRecord(raw) {
     // 1.19.2, optional: rest you saved for this exercise (seconds, 0:10–15:00; rest.js), between sets and before the next one
     ...(restOk(raw.restSeconds) ? { restSeconds: raw.restSeconds } : {}),
     ...(restOk(raw.restNext) ? { restNext: raw.restNext } : {}),
+    // 1.21.1, optional: "Count both dumbbells in volume" as you set it (dumbbell.js); absent = the default
+    ...(typeof raw.bothDumbbells === 'boolean' ? { bothDumbbells: raw.bothDumbbells } : {}),
     needsMuscle: raw.needsMuscle === true && !primary.length,
   };
 }

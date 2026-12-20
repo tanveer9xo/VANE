@@ -18,6 +18,8 @@ import {
 } from './profile.js';
 import { setUnits, setLengthUnits, units } from './units.js';
 import { mechanicOf, isMechanic } from './rest.js';
+import { countsBoth, isDumbbellRecord } from './dumbbell.js';
+import { setVolumeFactor } from './stats.js';
 import { liftById } from './programs.js';
 import { syncProgram, patchSession, startFollowing, stopFollowing } from './follow.js';
 import { DEFAULT_NUTRITION, normalizeNutrition, normalizeIntake } from './nutrition.js';
@@ -267,6 +269,20 @@ export function mechanicFor(name) {
   const record = catalogRecord(name);
   const entry = (record?.libId && state.libIndex.byId.get(record.libId)) || matchLibrary(cleanName(name), state.libIndex);
   return mechanicOf({ record, entry, name: cleanName(name) });
+}
+
+// ---- dumbbells (1.21.1, dumbbell.js) ----
+const entryNameOf = (record) => (record?.libId && state.libIndex.byId.get(record.libId)?.name) || null;
+/** A dumbbell exercise: its weight is logged per dumbbell ("kg each"). */
+export const isDumbbellExercise = (name) => isDumbbellRecord(catalogRecord(name));
+/** "Count both dumbbells in volume" for an exercise: your choice, else the default for its name. */
+export const countsBothDumbbells = (name) => { const r = catalogRecord(name); return countsBoth(r, entryNameOf(r)); };
+// Every volume total reads this (stats.js): 2 for an exercise that counts both dumbbells, else 1.
+setVolumeFactor((key) => { const r = state.catalog.get(key); return countsBoth(r, entryNameOf(r)) ? 2 : 1; });
+/** Turn it on or off for an exercise (an optional field on its catalog record; in backups). */
+export async function setBothDumbbells(name, on) {
+  const r = await ensureExercise(name);
+  return putRecord({ ...r, bothDumbbells: !!on });
 }
 
 /** Change it for any exercise (kept on its catalog record; optional field, no data-format change). */

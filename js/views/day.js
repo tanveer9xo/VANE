@@ -16,14 +16,14 @@ import {
 } from '../model.js';
 import {
   lastSetsFor, formatSet, lastSessionOfType, prsForSession, prSetCount, formatSets, formatSetGroups, fmtNum, fmtInt,
-  exerciseUsage, isLoggedSet, volumeCompare, volumePRsForSession,
+  exerciseUsage, isLoggedSet, volumePRsForSession,
 } from '../stats.js';
 import {
   scheduledFor, exercisesFromTemplate, plannedExercise, templateItemFor, templateFor, weightStepFor,
   copySessionTo, WARMUP_ID, moveItem, dayOrder, applyDayOrder, reorderTemplate, workoutSummary, dayCount, withCardio, cardioClockStart,
 } from '../plan.js';
 import { suggest, setTargets, estimateTargets, targetHit } from '../progression.js';
-import { pickSource } from '../slots.js';
+import { pickSource, volumeVsComparable } from '../slots.js';
 import { startRest, stopRest, getRest, formatClock, formatElapsed, buzz } from '../timer.js';
 import { setKeepAwake, wakeLockSupported } from '../wakelock.js';
 import { todayISO, addDays, formatDayTitle, formatShort, monthOf, monthKey, relativeDay, isValidISODate } from '../dates.js';
@@ -1115,6 +1115,17 @@ export function renderDay(root, date) {
               onclick: async () => { await store.setMechanic(ex.name, m); close(); },
             }, MECHANIC_LABEL[m]))),
             h('p', { class: 'fine' }, `Sets the default rest: Compound ${formatClock(rs.restCompound * 1000)}, Isolation ${formatClock(rs.restIsolation * 1000)}, +${formatClock(rs.restHeavyBonus * 1000)} on sets of 5 reps or fewer.`)),
+          store.isDumbbellExercise(ex.name) ? h('div', { class: 'field-row dumbbell-row' },
+            h('label', { for: 'both-dumbbells' }, 'Count both dumbbells in volume',
+              h('small', {}, 'Weights stay per dumbbell; only volume totals count both')),
+            h('input', {
+              id: 'both-dumbbells', type: 'checkbox', class: 'switch', checked: store.countsBothDumbbells(ex.name),
+              onchange: async (e) => {
+                await store.setBothDumbbells(ex.name, e.target.checked);
+                refreshDerived();
+                toast(e.target.checked ? `${exLabel(ex.name)}: volume counts both dumbbells` : `${exLabel(ex.name)}: volume counts one dumbbell`);
+              },
+            })) : null,
           h('div', { class: 'field-row rest-remember' },
             h('label', { for: 'rest-remember' }, 'Remember for next time', h('small', {}, 'Off: this workout only')),
             h('input', { id: 'rest-remember', type: 'checkbox', class: 'switch', checked: true, onchange: (e) => { remember = e.target.checked; } })),
@@ -1214,10 +1225,11 @@ export function renderDay(root, date) {
     const type = set.type ?? 'working';
     const row = h('div', { class: `set-row${set.done ? ' done' : ''} st-${type}`, role: 'listitem' });
     const repsHint = formatReps(ex.target);
+    const each = store.isDumbbellExercise(ex.name); // 1.21.1: logged per dumbbell
 
     const weightIn = h('input', {
       class: 'num-input', type: 'text', inputmode: 'decimal', autocomplete: 'off', enterkeyhint: 'next',
-      placeholder: '–', 'aria-label': `${exLabel(ex.name)}, set ${n}, weight in ${wUnit()}`,
+      placeholder: '–', 'aria-label': `${exLabel(ex.name)}, set ${n}, weight in ${wUnit()}${each ? ' per dumbbell' : ''}`,
       value: set.weight == null ? '' : fmtW(set.weight), dataset: { fkey: `${ex.id}:${i}:w` }, ...off,
       onfocus: selectAll,
       oninput: (e) => { set.weight = parseShownW(e.target.value); markValidity(e.target, set.weight); changed(); },
@@ -1266,7 +1278,7 @@ export function renderDay(root, date) {
       }, type === 'warmup' ? 'W' : type === 'failure' ? 'F' : String(n), h('span', { class: 'pr-mark' }, icon('trophy'))),
       h('div', { class: 'stepper' },
         stepBtn('minus', `${exLabel(ex.name)}, set ${n}: weight minus ${fmtWU(step)}`, `${ex.id}:${i}:w-`, () => bump('weight', -step)),
-        h('span', { class: 'val' }, weightIn, h('span', { class: 'unit', 'aria-hidden': 'true' }, wUnit())),
+        h('span', { class: 'val' }, weightIn, h('span', { class: `unit${each ? ' each' : ''}`, 'aria-hidden': 'true' }, each ? `${wUnit()} each` : wUnit())),
         stepBtn('plus', `${exLabel(ex.name)}, set ${n}: weight plus ${fmtWU(step)}`, `${ex.id}:${i}:w+`, () => bump('weight', step))),
       h('div', { class: 'stepper' },
         stepBtn('minus', `${exLabel(ex.name)}, set ${n}: one rep fewer`, `${ex.id}:${i}:r-`, () => bump('reps', -1)),
@@ -1489,15 +1501,19 @@ export function renderDay(root, date) {
   }
 
   /**
+   * 1.21.1: "last time" is the same slot, or a session at similar reps (slots.js volumeVsComparable); with nothing
+   * comparable no number is shown (a Volume PR badge still can be). Both dumbbells count when that's on for it.
    * "Volume +80 kg vs last time", with a Volume PR badge when this session's total beats every earlier one on the
    * same or fewer working sets (stats.js). Shown once it's ahead of last time, or when the exercise is done.
    */
   function paintVolume(el, ex) {
     if (!el) return;
-    const c = volumeCompare(store.allSessions(), session, exerciseKey(ex.name), today);
-    const show = c.delta != null && (c.isPR || c.delta > 0 || isExDone(ex));
+    const c = volumeVsComparable(store.allSessions(), session, ex, today);
+    const show = c.isPR || (c.delta != null && (c.delta > 0 || isExDone(ex)));
     el.hidden = !show;
+    el.dataset.source = c.source ?? 'none';
     if (!show) { el.replaceChildren(); return; }
+    if (c.delta == null) { el.replaceChildren(icon('trophy'), h('span', { class: 'pr-tag vol-tag' }, 'Volume PR')); return; }
     const amount = fmtInt(shownVolume(Math.abs(c.delta)));
     const text = Math.abs(c.delta) < 0.005 ? 'Volume same as last time' : `Volume ${c.delta > 0 ? '+' : '−'}${amount} ${wUnit()} vs last time`;
     el.replaceChildren(...(c.isPR ? [icon('trophy'), h('span', { class: 'pr-tag vol-tag' }, 'Volume PR'), ' '] : []), h('span', { class: 'num' }, text));

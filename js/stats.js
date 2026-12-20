@@ -22,8 +22,16 @@ export function setsVolume(sets) {
   return sets.filter(isCompleteSet).reduce((sum, s) => sum + s.weight * s.reps, 0);
 }
 
+// 1.21.1: "Count both dumbbells in volume" (dumbbell.js). The store sets the lookup (exercise key → 1 or 2) from your
+// catalog; without one every exercise counts once. Only volume totals use it: sets, PRs, est. 1RM and hints never do.
+let factorOf = () => 1;
+export function setVolumeFactor(fn) { factorOf = typeof fn === 'function' ? fn : () => 1; }
+const factorFor = (key) => (factorOf(key) === 2 ? 2 : 1);
+/** One exercise's volume (by key), both dumbbells counted when that's on. */
+export const exerciseVolume = (key, sets) => setsVolume(sets) * factorFor(key);
+
 export function sessionVolume(session) {
-  return session.exercises.reduce((sum, ex) => sum + setsVolume(ex.sets), 0);
+  return session.exercises.reduce((sum, ex) => sum + exerciseVolume(exerciseKey(ex.name), ex.sets), 0);
 }
 
 export function sessionSetCount(session) {
@@ -80,7 +88,7 @@ export function exerciseHistory(sessions, key, { today, before } = {}) {
         top = { weight: set.weight, reps: set.reps };
       }
     }
-    out.push({ date: s.date, type: s.type, sets, best, top, volume: setsVolume(sets) });
+    out.push({ date: s.date, type: s.type, sets, best, top, volume: exerciseVolume(key, sets) });
   }
   out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 
@@ -124,7 +132,7 @@ export function volumeRecord(history) {
  */
 export function volumeCompare(sessions, session, key, today) {
   const sets = session.exercises.filter((e) => exerciseKey(e.name) === key).flatMap((e) => e.sets).filter(isCompleteSet);
-  const volume = setsVolume(sets);
+  const volume = exerciseVolume(key, sets);
   const prior = exerciseHistory(sessions, key, { today, before: session.date });
   const lastH = prior.at(-1);
   const last = lastH ? { volume: lastH.volume, sets: lastH.sets.length, date: lastH.date } : null;

@@ -12,7 +12,7 @@
 //               latest session of the exercise, as before 1.21
 // PRs, Volume PRs, the body map and history stay per exercise, across every slot (stats.js is unchanged).
 import { exerciseKey } from './model.js';
-import { isCompleteSet, isLoggedSet, epley } from './stats.js';
+import { isCompleteSet, isLoggedSet, epley, volumeCompare, exerciseVolume } from './stats.js';
 
 /** Reps either side of today's range that still count as similar (fallback 2). */
 export const SIMILAR_REPS = 2;
@@ -43,10 +43,12 @@ export function estimateWeight(e1rm, repsTop, step = 2.5) {
  * Where today's numbers come from for exercise `ex` ({ name, slot?, target }) on `date`.
  *   sessions: every saved session; only days before `date` (and not after `today`) count.
  *   step: the weight step in kg (for an estimate). ignoreSlots: take the latest session of any kind (program days).
+ *   compare (1.21.1, the volume line): only a session that's really comparable: the same slot, or (with a rep range)
+ *   similar reps; otherwise null, never an estimate or the latest of any kind.
  * → { kind: 'slot' | 'range' | 'any', date, type, sets (logged, warm-ups included), working (ticked working sets) }
  *   | { kind: 'estimate', weight, reps, e1rm, from (the date the e1RM is from) } | null (never done)
  */
-export function pickSource({ sessions, ex, date, today, step = 2.5, ignoreSlots = false }) {
+export function pickSource({ sessions, ex, date, today, step = 2.5, ignoreSlots = false, compare = false }) {
   const key = exerciseKey(ex?.name);
   const range = ex?.target?.repsMin != null ? ex.target : null;
   const past = [];
@@ -64,18 +66,34 @@ export function pickSource({ sessions, ex, date, today, step = 2.5, ignoreSlots 
     return { kind, date: p.s.date, type: p.s.type, sets, working: sets.filter(isCompleteSet) };
   };
 
-  if (ignoreSlots || !range) return out('any', past[0]);
+  if (!compare && (ignoreSlots || !range)) return out('any', past[0]);
   if (ex.slot) {
     for (const p of past) {
       const mine = p.entries.filter((e) => e.slot === ex.slot);
       if (mine.some((e) => e.sets.some(isCompleteSet))) return out('slot', p, mine);
     }
   }
-  const similar = past.find((p) => inRange(p.working.map((x) => x.reps), range));
+  const similar = range && past.find((p) => inRange(p.working.map((x) => x.reps), range));
   if (similar) return out('range', similar);
+  if (compare) return null;
   const latest = past[0];
   const e1rm = Math.max(...latest.working.map((x) => epley(x.weight, x.reps)));
   const reps = range.repsMax ?? range.repsMin;
   const weight = estimateWeight(e1rm, reps, step);
   return weight == null ? out('any', latest) : { kind: 'estimate', weight, reps, e1rm: Math.round(e1rm * 100) / 100, from: latest.s.date };
+}
+
+/**
+ * 1.21.1: "Volume +80 kg vs last time" for exercise `ex` ({ name, slot?, target }) in `session`: compared with the session
+ * pickSource picks in compare mode (the same slot, then similar reps), never a heavy day with a light one. Nothing
+ * comparable: last and delta are null, so no number is shown. The Volume PR (record, isPR) still looks at every session
+ * of the exercise (stats.js volumeCompare), as before.
+ * → volumeCompare's { volume, sets, record, isPR } with last: { volume, sets, date } | null, delta, source: 'slot' | 'range' | null
+ */
+export function volumeVsComparable(sessions, session, ex, today) {
+  const key = exerciseKey(ex?.name);
+  const c = volumeCompare(sessions, session, key, today);
+  const src = pickSource({ sessions, ex, date: session.date, today, compare: true });
+  const last = src ? { volume: exerciseVolume(key, src.working), sets: src.working.length, date: src.date } : null;
+  return { ...c, last, delta: last && c.sets ? c.volume - last.volume : null, source: src?.kind ?? null };
 }

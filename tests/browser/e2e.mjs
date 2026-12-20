@@ -1218,7 +1218,7 @@ await pick('units', 'lb');
 await sleep(300);
 check((await store('m.state.profile.units')) === 'lb' && Math.abs((await store('m.state.settings.weightStep')) - 2.268) < 1e-3, 'Profile → lb: the 2.5 kg step becomes 5 lb');
 await go('#/day/2026-11-27');
-check(await ev(`(()=>{const i=[...document.querySelectorAll('.set-row input[inputmode=decimal]')].find(x => x.value === '71.65'); return !!i && i.closest('.val').querySelector('.unit').textContent === 'lb' && /weight in lb/.test(i.getAttribute('aria-label'))})()`), 'lb everywhere: 32.5 kg shows as 71.65 lb on the day screen');
+check(await ev(`(()=>{const i=[...document.querySelectorAll('.set-row input[inputmode=decimal]')].find(x => x.value === '71.65'); return !!i && i.closest('.val').querySelector('.unit').textContent === 'lb each' && /weight in lb per dumbbell/.test(i.getAttribute('aria-label'))})()`), 'lb everywhere: 32.5 kg shows as 71.65 lb on the day screen (DB Chest Press: “lb each”, 1.21.1)');
 await ev(`(()=>{const i=[...document.querySelectorAll('.set-row input[inputmode=decimal]')].find(x => x.value === '71.65'); i.closest('.set-row').querySelector('.step-btn[aria-label*="weight plus"]').click(); return true})()`);
 await sleep(200);
 check(await ev(`[...document.querySelectorAll('.set-row input[inputmode=decimal]')].some(x => x.value === '76.65')`) && /weight plus 5 lb/.test(await ev(`document.querySelector('.step-btn[aria-label*="weight plus"]').getAttribute('aria-label')`)), '+ adds exactly 5 lb (71.65 → 76.65)');
@@ -3295,6 +3295,136 @@ check(externalRequests.length === 0, `no network calls outside the app${external
   check(exp.templates[IDS.mon][0].heavy === true && /^sl-/.test(exp.templates[IDS.mon][0].slot) && exp.sessions.find((s) => s.date === '2026-11-16').exercises.find((e) => e.name === 'Leg Press').slot === slotOf('mon', 'Leg Press'), 'JSON export carries slots and Heavy');
   const back = await ev(`import('./js/model.js').then(m => { const b = m.migrateBackup(JSON.parse(${J(JSON.stringify(exp))}), ${J(TODAY)}); return JSON.stringify({ heavy: b.templates[${J(IDS.mon)}][0].heavy, slot: b.sessions.find(s => s.date === '2026-11-16').exercises.find(e => e.name === 'Leg Press').slot, run: b.sessions.find(s => s.date === ${J(pastBreak)}).exercises[0].cardio }); })`);
   check(back === J({ heavy: true, slot: slotOf('mon', 'Leg Press'), run: { minutes: 30, distanceKm: 5, speedKmh: null, incline: null, kcal: null, done: true, timerStartedAt: null } }), 'and import reads them back exactly');
+}
+
+// ---------------- 1.21.1: dumbbell weights ("kg each", count both in volume); volume vs the same slot ----------------
+{
+  const IDS = { tue: 't-5day-back-biceps', fri: 't-5day-chest-back-arms' };
+  await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+  const tpl = await store('m.state.templates');
+  const slotOf = (day, name) => tpl[IDS[day]].find((i) => i.name === name).slot;
+  // Last Friday's hammer curls (Friday's slot): 15 × 10 × 2 = 300 kg per dumbbell.
+  await ev(`Promise.all([import('./js/store.js'), import('./js/model.js'), import('./js/timer.js')]).then(async ([m, model, t]) => {
+    t.stopRest();
+    const s = m.getSession('2026-11-13');
+    s.exercises = s.exercises.filter((e) => e.name !== 'Hammer Curls');
+    const ex = model.newExercise('Hammer Curls', [{ weight: 15, reps: 10 }, { weight: 15, reps: 10 }]);
+    ex.sets.forEach((x) => { x.done = true; });
+    ex.slot = ${J(slotOf('fri', 'Hammer Curls'))};
+    s.exercises.push(ex);
+    await m.saveNow(s);
+    return true; })`);
+  const openDay = async (date) => { await go('#/'); await go(`#/day/${date}`); await sleep(300); };
+  const cardOf = (name) => ev(`(()=>{ const c = [...document.querySelectorAll('.day-view .ex')].find(x => x.querySelector('.ex-name')?.title === ${J(name)} || x.querySelector('.ex-name')?.textContent === ${J(name)}); return c ? { id: c.dataset.exid, units: [...c.querySelectorAll('.set-row .unit')].filter((u, i) => i % 2 === 0).map(u => u.textContent), aria: c.querySelector('.set-row .num-input')?.getAttribute('aria-label'), vol: c.querySelector('.vol-line').hidden ? null : c.querySelector('.vol-line').textContent.trim(), source: c.querySelector('.vol-line').dataset.source } : null; })()`);
+  const sheetSwitch = async (id) => {
+    await click(`[data-fkey="${id}:more"]`);
+    await sleep(300);
+    const r = await ev(`(()=>{ const s = document.querySelector('dialog[open] #both-dumbbells'); return s ? { on: s.checked, label: s.closest('.field-row').querySelector('label').textContent } : null; })()`);
+    return r;
+  };
+  const closeSheet = async () => { await ev(`document.querySelector('dialog[open]')?.close(); true`); await sleep(300); };
+
+  // ---- A: "kg each" on dumbbell exercises only ----
+  await openDay('2026-11-24'); // Tuesday: Back + Biceps
+  let hc = await cardOf('Hammer Curls');
+  const row = await cardOf('One-Arm Dumbbell Row');
+  const machine = await cardOf('Pronated Machine Row');
+  check(hc.units.every((u) => u === 'kg each') && row.units.every((u) => u === 'kg each') && machine.units.every((u) => u === 'kg'), `“kg each” next to the weight on dumbbell exercises only (${hc.units[0]}, ${row.units[0]}, ${machine.units[0]})`);
+  check(/weight in kg per dumbbell$/.test(hc.aria) && /weight in kg$/.test(machine.aria), 'and said aloud: “weight in kg per dumbbell”');
+  let sw = await sheetSwitch(hc.id);
+  check(sw?.on === true && /^Count both dumbbells in volume/.test(sw.label), 'Hammer Curls ⋯ menu: “Count both dumbbells in volume”, on by default (paired)');
+  await closeSheet();
+  sw = await sheetSwitch(row.id);
+  check(sw?.on === false, 'One-Arm Dumbbell Row: off by default (one dumbbell)');
+  await closeSheet();
+  sw = await sheetSwitch(machine.id);
+  check(sw === null, 'a machine exercise has no such switch');
+  await closeSheet();
+  for (const width of [320, 360, 412]) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 780, deviceScaleFactor: 2, mobile: true });
+    await openDay('2026-11-24');
+    await ev(`[...document.querySelectorAll('.day-view .ex')].find(x => x.querySelector('.ex-name').textContent === 'Hammer Curls').scrollIntoView({ block: 'center' }); true`);
+    await sleep(200);
+    const cut = await ev(`[...document.querySelectorAll('.set-row .unit.each')].filter(u => u.offsetParent && (u.scrollWidth > u.clientWidth + 1 || u.getBoundingClientRect().right > u.closest('.val').getBoundingClientRect().right + 1)).length`);
+    check((await ev('document.documentElement.scrollWidth <= innerWidth')) && !(await overflowing()).length && !cut, `${width} px: “kg each” fits in the weight field`);
+    await shot(`93-dumbbell-each-${width}`);
+    await sheetSwitch((await cardOf('Hammer Curls')).id);
+    const sz = await ev(`(()=>{ const s = document.querySelector('dialog[open] #both-dumbbells').getBoundingClientRect(); return [Math.round(s.width), Math.round(s.height)]; })()`);
+    const lab = await ev(`[...document.querySelectorAll('dialog[open] .dumbbell-row label, dialog[open] .dumbbell-row small')].filter(e => e.scrollWidth > e.clientWidth + 1).length`);
+    check(sz[0] >= 44 && sz[1] >= 44 && !lab && (await ev('document.documentElement.scrollWidth <= innerWidth')), `${width} px: the switch is ${sz.join(' × ')} px (≥ 44), its label fits`);
+    await ev(`document.querySelector('dialog[open] #both-dumbbells').scrollIntoView({ block: 'center' }); true`);
+    await sleep(200);
+    await shot(`94-dumbbell-switch-${width}`);
+    await closeSheet();
+  }
+  await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+
+  // ---- A: both dumbbells double the volume totals only ----
+  await openDay(TODAY); // Friday's Hammer Curls (Friday's slot)
+  hc = await cardOf('Hammer Curls');
+  for (const i of [0, 1]) {
+    await setValue(`[data-fkey="${hc.id}:${i}:w"]`, '16');
+    await setValue(`[data-fkey="${hc.id}:${i}:r"]`, '10');
+    await ev(`[...document.querySelectorAll('[data-exid="${hc.id}"] .set-row')][${i}].querySelector('.tick').click(); true`);
+    await sleep(400);
+  }
+  await ev(`import('./js/timer.js').then(t => { t.stopRest(); return true; })`);
+  await sleep(300);
+  hc = await cardOf('Hammer Curls');
+  check(/Volume \+40 kg vs last time/.test(hc.vol ?? '') && hc.source === 'slot', `both dumbbells: 2 × 320 vs 2 × 300 (“${hc.vol}”)`);
+  const stored = (await sessionOf(TODAY)).exercises.find((e) => e.name === 'Hammer Curls').sets.map((x) => x.weight);
+  check(J(stored) === J([16, 16]), 'the logged weight stays per dumbbell (16 kg)');
+  const prBefore = await ev(`Promise.all([import('./js/store.js'), import('./js/stats.js')]).then(([m, s]) => JSON.stringify([...s.prsForSession(m.allSessions(), m.getSession(${J(TODAY)}), ${J(TODAY)}).values()].map(v => v.lines)))`);
+  await sheetSwitch(hc.id);
+  await click('dialog[open] #both-dumbbells');
+  await sleep(400);
+  await closeSheet();
+  hc = await cardOf('Hammer Curls');
+  check(/Volume \+20 kg vs last time/.test(hc.vol ?? ''), `switched off: one dumbbell (“${hc.vol}”)`);
+  check((await store('m.catalogRecord("Hammer Curls").bothDumbbells')) === false, 'saved on the exercise');
+  const prAfter = await ev(`Promise.all([import('./js/store.js'), import('./js/stats.js')]).then(([m, s]) => JSON.stringify([...s.prsForSession(m.allSessions(), m.getSession(${J(TODAY)}), ${J(TODAY)}).values()].map(v => v.lines)))`);
+  check(prAfter === prBefore, 'set PRs (weight, est. 1RM) are the same either way');
+  await sheetSwitch(hc.id);
+  await click('dialog[open] #both-dumbbells');
+  await sleep(400);
+  await closeSheet();
+  check(/Volume \+40 kg/.test((await cardOf('Hammer Curls')).vol ?? '') && (await store('m.catalogRecord("Hammer Curls").bothDumbbells')) === true, 'and on again');
+  await go('#/progress/hammer%20curls');
+  await sleep(400);
+  await ev(`[...document.querySelectorAll('[aria-pressed]')].find(b => b.textContent === 'Volume')?.click(); true`);
+  await sleep(300);
+  check(/both dumbbells counted/.test((await text('#volume-note')) ?? ''), 'Progress → Volume says both dumbbells are counted');
+
+  // ---- B: the volume line compares with the same slot ----
+  await openDay('2026-11-19'); // Thursday (light): 165 × 43 = 7095 vs the Thursday before, 160 × 46 = 7360
+  let lp = await cardOf('Leg Press');
+  check(/Volume −265 kg vs last time/.test(lp.vol ?? '') && lp.source === 'slot', `Thu: vs last Thursday, not Monday (“${lp.vol}”)`);
+  await openDay('2026-11-16'); // Monday (heavy): 6000 vs the Monday before, 5200
+  lp = await cardOf('Leg Press');
+  check(/Volume \+800 kg vs last time/.test(lp.vol ?? '') && lp.source === 'slot', `Mon: vs last Monday, not Thursday’s 7360 (“${lp.vol}”)`);
+  await openDay('2026-11-06'); // the 20-rep shoulder press: no slot, no rep range, nothing comparable
+  const sp = await cardOf('Machine Shoulder (Military) Press');
+  check(sp.source === 'none' && !/vs last time/.test(sp.vol ?? '') && sp.vol === 'Volume PR', `nothing comparable: no number, only the Volume PR badge (“${sp.vol}”)`);
+  for (const width of [320, 360, 412]) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 780, deviceScaleFactor: 2, mobile: true });
+    await openDay('2026-11-19');
+    await ev(`[...document.querySelectorAll('.day-view .ex')].find(x => x.querySelector('.ex-name').textContent === 'Leg Press').querySelector('.vol-line').scrollIntoView({ block: 'center' }); true`);
+    await sleep(200);
+    check((await ev('document.documentElement.scrollWidth <= innerWidth')) && !(await overflowing()).length, `${width} px volume line fits`);
+    await shot(`95-volume-slot-${width}`);
+  }
+  await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+
+  // ---- Backups ----
+  await ev(`import('./js/store.js').then(async (m) => { await m.setBothDumbbells('One-Arm Dumbbell Row', true); return true; })`);
+  const exp = await store('m.exportPayload()');
+  const recs = Object.fromEntries(exp.exercises.filter((r) => ['Hammer Curls', 'One-Arm Dumbbell Row', 'Dumbbell Shrug'].includes(r.name)).map((r) => [r.name, r.bothDumbbells ?? null]));
+  check(recs['Hammer Curls'] === true && recs['One-Arm Dumbbell Row'] === true && (recs['Dumbbell Shrug'] ?? null) === null, `JSON export: the setting where you set it, nothing for the rest (${J(recs)})`);
+  const back = await ev(`import('./js/model.js').then(m => JSON.stringify(m.migrateBackup(JSON.parse(${J(JSON.stringify(exp))}), ${J(TODAY)}).exercises.filter(r => r.bothDumbbells != null).map(r => [r.name, r.bothDumbbells])))`);
+  check(back === J(exp.exercises.filter((r) => r.bothDumbbells != null).map((r) => [r.name, r.bothDumbbells])), 'import reads it back exactly');
+  const old = J({ schemaVersion: 12, sessions: [], exercises: exp.exercises.map(({ bothDumbbells, ...r }) => r) });
+  check(await ev(`Promise.all([import('./js/model.js'), import('./js/dumbbell.js')]).then(([m, d]) => { const b = m.migrateBackup(JSON.parse(${J(old)}), ${J(TODAY)}); const r = (n) => b.exercises.find(x => x.name === n); return d.countsBoth(r('Hammer Curls')) && !d.countsBoth(r('One-Arm Dumbbell Row')) && b.exercises.every(x => !('bothDumbbells' in x)); })`), 'a 1.21.0 file (no setting) imports with the defaults');
+  await ev(`import('./js/store.js').then(async (m) => { await m.setBothDumbbells('One-Arm Dumbbell Row', false); return true; })`);
 }
 
 // ---------------- home-screen icon (a preview page: the real launcher draws the installed icon) ----------------

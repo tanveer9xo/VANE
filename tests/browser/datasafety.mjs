@@ -136,6 +136,11 @@ check(noCardio(after.meta.templates) === noCardio(before.meta.templates) && J(af
   && J(after.meta.templates['t-arms'].at(-1)) === J(tread) && J(after.meta.templates.Cardio) === J([tread]),
   `templates keep every exercise, plus Treadmill (20 min) from the old setting (${J(after.meta.templates.Push.map((i) => i.name))})`);
 check(Object.values(after.meta.templates).flat().filter((i) => i.kind !== 'cardio').every((i) => /^sl-[0-9a-z]+$/.test(i.slot)), 'every lifting item has its slot (1.21), nothing else added');
+// 1.21.1: the exercise records gain no dumbbell setting (absent = the default); the totals follow it, the sets don't change.
+const ex1121 = after.exercises ?? [];
+check(ex1121.length > 0 && ex1121.every((r) => !('bothDumbbells' in r)), 'exercise records: no dumbbell setting written by the update');
+check(await ev(`Promise.all([import('./js/store.js'), import('./js/stats.js')]).then(([m, st]) => m.isDumbbellExercise('DB Chest Press') && m.countsBothDumbbells('DB Chest Press') && m.countsBothDumbbells('Lateral Raise') && !m.isDumbbellExercise('Squat') && !m.countsBothDumbbells('Squat')
+  && st.sessionVolume(m.getSession('2026-11-16')) === 2 * (30 * 8 + 30 * 7 + 8 * 12 + 8 * 11))`), 'DB Chest Press and Lateral Raise count both dumbbells by default (volume doubled); Squat doesn’t');
 check(J(after.meta.splits.map((sp) => [sp.id, sp.name, sp.days, sp.types])) === J(before.meta.splits.map((sp) => [sp.id, sp.name, sp.days, sp.types]))
   && after.meta.splits.every((sp) => J(sp.templates.Push?.at(-1)) === J(tread)),
   'saved splits kept, with Treadmill in their templates');

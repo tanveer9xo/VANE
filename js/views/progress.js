@@ -264,7 +264,7 @@ function renderCharts(view, list, usage, arg, today) {
         filters,
         chart,
         metric.id === 'e1rm' ? h('p', { class: 'fine' }, 'Est. 1RM = weight × (1 + reps ÷ 30). PR marks a new best.') : null,
-        metric.id === 'volume' ? h('p', { class: 'fine' }, 'Volume = weight × reps over ticked working sets. PR marks a Volume PR: more than any earlier session, on the same or fewer sets.') : null),
+        metric.id === 'volume' ? h('p', { class: 'fine', id: 'volume-note' }, `Volume = weight × reps over ticked working sets${store.countsBothDumbbells(current.name) ? ', both dumbbells counted (change it in the exercise’s ⋯ menu on a day)' : ''}. PR marks a Volume PR: more than any earlier session, on the same or fewer sets.`) : null),
       h('section', { class: 'card list', 'aria-labelledby': 'recent-h' },
         h('h2', { id: 'recent-h', class: 'list-title' }, `History (${sessions.length})`),
         h('ul', { class: 'rows history' }, visible.map((x) => h('li', {},
