@@ -22,13 +22,13 @@ export const SESSION_COLORS = {
   neutral: { base: '#6B7090', block: '#6B7090', tintL: '#EAEBEF', tintD: '#2E3353' },
   break: { base: '#8A8FA8', block: '#6D7185', tintL: '#EFEFF3', tintD: '#363B59' },
 };
-// 1.23: the Food accent, its own hue (a leaf green, well clear of Gold and Green), so the food log never reads as a
-// workout day. Same roles as a session colour: base for marks and rings on cards, block for the header band with white
-// text, tint for soft fills. The unit tests check contrast and that it stays apart from all 8 session colours.
-// css/styles.css carries these as --food, --food-block, --food-tint (a test checks they match).
-export const FOOD_COLORS = {
-  light: { base: '#1E7A00', block: '#1A6E00', tint: '#EAF3E1' },
-  dark: { base: '#7ED23A', block: '#1A6E00', tint: '#243816' },
+// 1.23.1: the food log uses the app's own indigo accent (no hue of its own). Carbs and fat get two muted colours that
+// sit with indigo on navy: amber and teal, each always next to its label and its number. The unit tests check them at
+// 3:1 or better on every surface (card, page, well) in both themes, and apart from each other and the accent.
+// css/styles.css carries these as --carbs and --fat (a test checks they match).
+export const MACRO_COLORS = {
+  light: { carbs: '#A3650E', fat: '#137A73' },
+  dark: { carbs: '#D9A04E', fat: '#4DB8AC' },
 };
 /** The 8 assignable colours, in order (same as PALETTE_KEYS in types.js). */
 export const PALETTE = ['red', 'blue', 'gold', 'green', 'violet', 'orange', 'cyan', 'pink'].map((k) => SESSION_COLORS[k].base);
@@ -41,7 +41,7 @@ export const THEMES = {
     accent: '#5B5BD6', accentBlock: '#5B5BD6', accentTint: '#ECECFB', line: '#E4E6F0',
   },
   dark: {
-    page: '#0F1226', card: '#1B2040', well: '#232A55', text: '#F2F3FA', sec: '#A3A9D0',
+    page: '#0A0C1C', card: '#1B2040', well: '#232A55', text: '#F2F3FA', sec: '#A3A9D0',
     accent: '#8C8CF0', accentBlock: '#5B5BD6', accentTint: '#2A2F63', line: '#2A3060',
   },
 };

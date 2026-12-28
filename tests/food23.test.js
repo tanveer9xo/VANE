@@ -185,7 +185,10 @@ test('the week strip: 7 days from the week start, kcal and protein per logged da
   assert.equal(weekCaption(s), 'Avg 1,967 kcal, 143.3 g protein, 3 of 4 days logged so far');
   assert.equal(weekCaption(s, { proteinOnly: true }), 'Avg 143.3 g protein, 3 of 4 days logged so far');
   const past = weekStrip(log, '2026-12-14', { weekStartsOn: 1, today: TODAY, target: null });
-  assert.equal(weekCaption(past), 'Nothing logged that week, 0 of 7 days');
+  assert.equal(weekCaption(past), 'Nothing logged that week');
+  // 1.23.1: this week with nothing logged (on its first day too) reads plainly, without "0 of 1 days".
+  assert.equal(weekCaption(weekStrip({}, '2026-12-21', { weekStartsOn: 1, today: '2026-12-21' })), 'Nothing logged yet this week');
+  assert.equal(weekCaption(weekStrip({}, TODAY, { weekStartsOn: 1, today: TODAY })), 'Nothing logged yet this week');
   assert.equal(past.targetFrac, null);
   const sun = weekStrip(log, '2026-12-22', { weekStartsOn: 0, today: TODAY });
   assert.equal(sun.days[0].date, '2026-12-20', 'follows your week start');

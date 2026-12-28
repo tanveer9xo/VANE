@@ -14,7 +14,7 @@ const THEME = process.argv[2] === 'dark' ? 'dark' : 'light';
 const OUT = process.env.SHOTS ? join(process.env.SHOTS, THEME) : join(PROJECT, 'docs', 'screenshots', THEME);
 const WORK = mkdtempSync(join(tmpdir(), 'wt-e2e-')); // browser profile and fixtures
 const C = THEME === 'dark'
-  ? { page: 'rgb(15, 18, 38)', hmDone: 'rgb(200, 200, 250)', hmExtra: 'rgb(140, 140, 240)' }
+  ? { page: 'rgb(10, 12, 28)', hmDone: 'rgb(200, 200, 250)', hmExtra: 'rgb(140, 140, 240)' }
   : { page: 'rgb(244, 245, 250)', hmDone: 'rgb(63, 63, 176)', hmExtra: 'rgb(110, 110, 220)' };
 const UPPER_BLOCK = 'rgb(30, 122, 87)'; // #1E7A57
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -203,7 +203,7 @@ check(await ev(`[...document.querySelectorAll('.tabbar a')].every(a => a.querySe
 check(await ev(`document.fonts.ready.then(() => document.fonts.check('700 16px "Plus Jakarta Sans"') && getComputedStyle(document.body).fontFamily.startsWith('"Plus Jakarta Sans"'))`), 'Plus Jakarta Sans loaded (self-hosted)');
 check((await ev(`document.documentElement.dataset.theme`)) === THEME, `system appearance gives the ${THEME} theme`);
 check(await ev(`getComputedStyle(document.body).backgroundColor === ${J(C.page)}`), `${THEME} page colour`);
-check(await ev(`[...document.querySelectorAll('meta[name=theme-color]')].some(m => m.media.includes(${J(THEME)}) && m.content === (${J(THEME)} === 'dark' ? '#0F1226' : '#F4F5FA'))`), 'theme-color follows the system theme');
+check(await ev(`[...document.querySelectorAll('meta[name=theme-color]')].some(m => m.media.includes(${J(THEME)}) && m.content === (${J(THEME)} === 'dark' ? '#0A0C1C' : '#F4F5FA'))`), 'theme-color follows the system theme');
 await go('#/body');
 check((await ev('location.hash')) === '#/progress/~body' && (await exists('.body-form')), '#/body redirects to Progress → Body');
 check((await ev(`document.querySelector('.tabbar a[aria-current=page]').dataset.tab`)) === 'progress', 'Progress tab is current for Body');
@@ -1062,14 +1062,14 @@ if (THEME === 'light') {
   await click('[data-appearance="dark"]');
   await sleep(200);
   check((await ev(`document.documentElement.dataset.theme`)) === 'dark' && (await ev(`localStorage.getItem('appearance')`)) === 'dark', 'Appearance → Dark applies and is saved on the device');
-  check(await ev(`[...document.querySelectorAll('meta[name=theme-color]')].every(m => m.content === '#0F1226' && !m.media)`), 'status bar colour follows the chosen theme');
+  check(await ev(`[...document.querySelectorAll('meta[name=theme-color]')].every(m => m.content === '#0A0C1C' && !m.media)`), 'status bar colour follows the chosen theme');
   check((await store('m.state.settings.appearance')) === 'dark', 'appearance is in settings (backups)');
   // Reload and read the theme before any module script runs: the inline head script must have set it.
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `document.addEventListener('readystatechange', () => { if (!window.__firstTheme) window.__firstTheme = document.documentElement.dataset.theme + '|' + document.documentElement.style.colorScheme; }, { once: true });` });
   await send('Page.reload', {});
   await sleep(1800);
   check((await ev(`window.__firstTheme`)) === 'dark|dark', `no theme flash: dark is set before the stylesheet and modules load (${await ev('window.__firstTheme')})`);
-check(await ev(`getComputedStyle(document.body).backgroundColor === 'rgb(15, 18, 38)'`), 'dark page after reload');
+check(await ev(`getComputedStyle(document.body).backgroundColor === 'rgb(10, 12, 28)'`), 'dark page after reload (1.23.1: a little darker)');
   await shot('16-settings-dark');
   await go('#/settings');
   await click('[data-appearance="system"]');
@@ -3471,6 +3471,8 @@ check(externalRequests.length === 0, `no network calls outside the app${external
   check(!(await exists('#food-copy')) && (await ev(`document.querySelectorAll('.food-sec-empty').length`)) === 4, 'empty day: 4 sections each one “+ Add” line; no copy buttons (nothing to copy)');
   check(/What you log most shows up here/.test(await text('#food-freq')), 'Frequent, empty: says what to do next');
   check((await text('#food-left')) === '0 kcal eaten' && (await text('#food-target')) === 'Set a calorie target', 'no targets: “0 kcal eaten” and “Set a calorie target”');
+  check((await text('#food-strip-cap')) === 'Nothing logged yet this week', `empty week: “${await text('#food-strip-cap')}”`);
+  check((await ev(`document.querySelectorAll('#food-strip .food-strip-empty').length`)) === 7 && (await ev(`Math.max(...[...document.querySelectorAll('.food-strip-empty')].map(e => e.getBoundingClientRect().height))`)) <= 4, 'days with nothing logged: a short baseline tick, not a tall box');
   await quiet();
   await shot('96-food-screen-empty');
 
@@ -3547,6 +3549,20 @@ check(externalRequests.length === 0, `no network calls outside the app${external
   await undo(/Added Chai latte/);
   check(!(await entries()).some((e) => e.name === 'Chai latte') && !(await store('m.foods()')).some((f) => f.name === 'Chai latte'), 'Undo takes the entry back, and the food it auto-saved');
 
+  // ---- carbs and fat: amber and teal, each with its label and number, 3:1 or better on the card ----
+  await ev(`import('./js/store.js').then(async (m) => { await m.quickLog(${J(TODAY)}, { name: 'Toast', kcal: 150, protein: 5, carbs: 24, fat: 4, servings: 1 }, 'breakfast'); return true; })`);
+  await openFood();
+  check(J(await ev(`[...document.querySelectorAll('#food-macros .food-macro')].map(m => m.textContent)`)) === J(['Carbs 24 g', 'Fat 4 g']), `carbs and fat: labels and values (${J(await ev(`[...document.querySelectorAll('#food-macros .food-macro')].map(m => m.textContent)`))})`);
+  check(await ev(`(()=>{ const lum = (c) => { const v = c.match(/\\d+/g).slice(0, 3).map((n) => { n /= 255; return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4; }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const card = getComputedStyle(document.querySelector('#food-band')).backgroundColor; const page = getComputedStyle(document.body).backgroundColor;
+    const dots = [...document.querySelectorAll('#food-macros .food-macro-dot')].map(d => getComputedStyle(d).backgroundColor);
+    return dots.length === 2 && dots[0] !== dots[1] && dots.every(c => ratio(c, card) >= 3 && ratio(c, page) >= 3); })()`), 'the two colours differ and reach 3:1 on the card and the page');
+  {
+    const toast = (await entries()).find((e) => e.name === 'Toast');
+    await ev(`import('./js/store.js').then(async (m) => { await m.deleteEntry(${J(TODAY)}, ${J(toast.id)}); const f = m.findFood(${J(toast.foodId)}); if (f) await m.deleteIngredient(f.id); return true; })`);
+  }
+
   // ---- the header band: targets, kcal left, protein with labelled markers; editing the target in ≤ 2 taps ----
   await ev(`import('./js/store.js').then(async (m) => { await m.saveNutrition({ enabled: true, sex: 'male', birthYear: 1994, weightKg: 82, activity: 'moderate', heightCm: 178 }); await m.saveProfile({ goal: 'fat_loss', heightCm: 178 }); return true; })`);
   const tgt = await store('m.foodTargetsNow()');
@@ -3555,7 +3571,13 @@ check(externalRequests.length === 0, `no network calls outside the app${external
   check((await text('#food-left')) === `${(tgt.kcal - eaten).toLocaleString('en')} kcal left` && (await text('#food-target')) === `Target ${tgt.kcal.toLocaleString('en')}, edit`, `band: “${await text('#food-left')}”, “${await text('#food-target')}”`);
   const marks = await ev(`[...document.querySelectorAll('#food-protein .food-mark-label')].map(x => x.textContent)`);
   check(J(marks) === J([String(tgt.protein.lo), String(tgt.protein.hi)]) && /g to go$/.test(await text('#food-protein-text')), `protein: labelled low and high markers ${J(marks)}, “${await text('#food-protein-text')}”`);
-  check(await ev(`(()=>{ const b = getComputedStyle(document.querySelector('#food-band')).backgroundColor; const a = getComputedStyle(document.querySelector('.btn.primary, .tabbar a[aria-current=page] .tab-pill') ?? document.body).backgroundColor; return b === 'rgb(26, 110, 0)'; })()`), 'the band is in the Food colour (#1A6E00), not a workout day colour');
+  // 1.23.1: no coloured block: the header is a normal card (the same surface as every other card), drawn in the indigo accent.
+  check(await ev(`(()=>{ const band = document.querySelector('#food-band'); const other = document.querySelector('#food-strip'); const cs = getComputedStyle(band);
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim().toLowerCase();
+    const hex = (c) => '#' + c.match(/\\d+/g).slice(0, 3).map((n) => Number(n).toString(16).padStart(2, '0')).join('');
+    return band.classList.contains('card') && cs.backgroundColor === getComputedStyle(other).backgroundColor && hex(getComputedStyle(band.querySelector('.ring-arc')).stroke) === accent
+      && hex(getComputedStyle(band.querySelector('.food-fill')).backgroundColor) === accent; })()`), 'the header is a plain card on the card surface; ring and protein bar in the indigo accent');
+  check(await ev(`(()=>{ const blk = getComputedStyle(document.documentElement).getPropertyValue('--accent-block').trim().toLowerCase(); const c = getComputedStyle(document.querySelector('#fq-add')).backgroundColor.match(/\\d+/g).slice(0, 3).map((n) => Number(n).toString(16).padStart(2, '0')).join(''); return '#' + c === blk; })()`), 'the Add button is indigo (the accent block), not green');
   taps = 0;
   await tap('#food-target', 500);
   check(new RegExp(`From your profile: ${tgt.kcal.toLocaleString('en')} kcal`).test(await text('#ts-from')), `the target sheet shows “From your profile: ${tgt.kcal.toLocaleString('en')}”`);
@@ -3570,7 +3592,12 @@ check(externalRequests.length === 0, `no network calls outside the app${external
 
   // ---- this week strip ----
   check((await ev(`document.querySelectorAll('#food-strip .food-strip-day').length`)) === 7 && (await ev(`document.querySelector('#food-strip [aria-current=date]').dataset.day`)) === TODAY, 'week strip: 7 days, today selected');
-  check((await ev(`document.querySelectorAll('#food-strip .food-strip-day.none').length`)) === 6 && (await exists('#food-strip .food-strip-target')) && /Target 2,150/.test(await text('#food-strip')), 'days not logged as empty outlines; the dashed target line, labelled');
+  check((await ev(`document.querySelectorAll('#food-strip .food-strip-day.none').length`)) === 6 && (await ev(`document.querySelectorAll('#food-strip .food-strip-target').length`)) === 1 && (await text('#food-strip-target')) === 'Target 2,150', 'days not logged as baseline ticks; one dashed target line with a small label');
+  check(await ev(`(()=>{ const line = document.querySelector('#food-strip-target').getBoundingClientRect(); const bars = [...document.querySelectorAll('.food-strip-box')].map(b => b.getBoundingClientRect()); const card = document.querySelector('#food-strip').getBoundingClientRect();
+    const first = bars[0].left + bars[0].width / 2 - 12; const last = bars[6].left + bars[6].width / 2 + 12;
+    return line.left >= first - 1 && line.right <= last + 1 && line.left > card.left + 8 && line.right < card.right - 8 && line.top >= bars[0].top - 1 && line.top <= bars[0].bottom; })()`), 'the target line spans only the plot (first bar to last), not edge to edge');
+  check(await ev(`(()=>{ const d = document.querySelector('.food-strip-day.selected'); const cs = getComputedStyle(d); const lab = getComputedStyle(d.querySelector('.food-strip-label'));
+    return /inset/.test(cs.boxShadow) && cs.backgroundColor === 'rgba(0, 0, 0, 0)' && Number(lab.fontWeight) >= 700 && getComputedStyle(d.querySelector('.food-strip-bar') ?? d).backgroundColor !== ''; })()`), 'the selected day: an indigo outline and a bold label, no fill behind it');
   const cap = await ev(`Promise.all([import('./js/store.js'), import('./js/food.js')]).then(([m, f]) => f.weekCaption(f.weekStrip(m.state.foodLog, ${J(TODAY)}, { weekStartsOn: m.state.settings.weekStartsOn, today: ${J(TODAY)}, target: 2150 })))`);
   check((await text('#food-strip-cap')) === cap && /^Avg [\d,]+ kcal, [\d.]+ g protein, 1 of 5 days logged so far$/.test(cap), `caption: “${await text('#food-strip-cap')}”`);
   check(/Fri 20 Nov, today: [\d,]+ kcal/.test(await ev(`document.querySelector('[data-day="${TODAY}"]').getAttribute('aria-label')`)), 'each day says its numbers (not colour alone)');
@@ -3715,6 +3742,13 @@ check(externalRequests.length === 0, `no network calls outside the app${external
     const stripW = await ev(`Math.min(...[...document.querySelectorAll('.food-strip-day')].map(b => b.getBoundingClientRect().width))`);
     check(stripW >= (width >= 360 ? 44 : 39), `${width} px week strip: day columns ${stripW.toFixed(1)} px wide (44 px from 360 px; at least 39 px at 320 px)`);
     check(await ev(`document.querySelector('.food-view').getBoundingClientRect().width <= 640 + 1`), `${width} px: the same container width as the other screens`);
+    // 1.23.1: the header, This week and Quick add cards line up with another screen's cards (Settings), nothing past the right edge.
+    const foodCards = await ev(`['#food-band', '#food-strip', '#food-quick'].map(s => { const r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), Math.round(r.width), Math.round(Math.max(...[...document.querySelector(s).querySelectorAll('*')].map(e => e.getBoundingClientRect().right)))]; })`);
+    await go('#/settings'); await sleep(300);
+    const other = await ev(`(()=>{ const r = document.querySelector('.settings-view .card').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), Math.round(r.width)]; })()`);
+    check(foodCards.every(([l, r, w, inner]) => Math.abs(l - other[0]) <= 1 && Math.abs(r - other[1]) <= 1 && Math.abs(w - other[2]) <= 1 && inner <= r + 1 && r <= width),
+      `${width} px: header, This week and Quick add cards match Settings' cards (left, right, width ${J(other)}), nothing inside them past their right edge (${J(foodCards)})`);
+    await openFood();
     await quiet();
     await shot(`101-food-${width}`);
     // A toast from logging, with the page scrolled to the end: nothing sits under it.

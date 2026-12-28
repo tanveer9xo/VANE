@@ -22,6 +22,6 @@
   setTimeout(function () { root.classList.remove('booting'); }, 6000);
   if (pref === 'light' || pref === 'dark') {
     var metas = document.querySelectorAll('meta[name="theme-color"]');
-    for (var i = 0; i < metas.length; i++) { metas[i].setAttribute('content', dark ? '#0F1226' : '#F4F5FA'); metas[i].removeAttribute('media'); }
+    for (var i = 0; i < metas.length; i++) { metas[i].setAttribute('content', dark ? '#0A0C1C' : '#F4F5FA'); metas[i].removeAttribute('media'); }
   }
 })();

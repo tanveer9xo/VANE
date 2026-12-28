@@ -14,7 +14,7 @@ import { normalizePrograms, normalizeProgramMark } from './programdata.js';
 import { itemExtras, withSlots, exerciseExtras } from './slotdata.js';
 import { DEFAULT_FOOD, normalizeFoodSettings, normalizeFoodLog, normalizeMeals, normalizeIngredients } from './food.js';
 
-export const APP_VERSION = '1.23.0'; // keep in sync with VERSION in sw.js (a test checks this)
+export const APP_VERSION = '1.23.1'; // keep in sync with VERSION in sw.js (a test checks this)
 export const SCHEMA_VERSION = 12;
 
 // Session types are data since v7 (js/types.js): ids are stable, names and colours are editable.

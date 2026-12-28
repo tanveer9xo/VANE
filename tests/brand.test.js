@@ -32,8 +32,9 @@ test('manifest and theme-color metas use the page colours for light and dark', (
   assert.ok(m.icons.some((i) => i.purpose === 'maskable'));
 });
 
-test('icon colours are the indigo accent on the dark page colour', () => {
-  assert.equal(BRAND.ground, THEMES.dark.page);
+test('icon colours are the indigo accent on the icon\'s own navy (the dark page until 1.23.1 made the page darker)', () => {
+  assert.equal(BRAND.ground, '#0F1226'); // 1.23.1: the dark page is #0A0C1C; the installed icon keeps its colours
+  assert.notEqual(THEMES.dark.page, BRAND.ground);
   assert.equal(BRAND.ring, THEMES.light.accent);
   assert.equal(BRAND.vane, THEMES.dark.accent);
 });

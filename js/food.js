@@ -549,7 +549,7 @@ export function weekStrip(foodLog, date, { weekStartsOn = 1, today, target = nul
 /** "Avg 1,980 kcal, 142 g protein, 5 of 7 days logged". */
 export function weekCaption(s, { proteinOnly = false, int = fmt0, one = fmt1 } = {}) {
   if (!s.counted) return 'This week hasn’t started yet';
-  if (!s.logged) return `Nothing logged ${s.thisWeek ? 'this' : 'that'} week, 0 of ${s.counted} days`;
+  if (!s.logged) return s.thisWeek ? 'Nothing logged yet this week' : 'Nothing logged that week';
   const parts = [proteinOnly || s.kcal == null ? null : `${int(s.kcal)} kcal`, s.protein != null ? `${one(s.protein)} g protein` : null].filter(Boolean);
   return `Avg ${parts.join(', ')}, ${s.logged} of ${s.counted} days logged${s.counted < 7 ? ' so far' : ''}`;
 }

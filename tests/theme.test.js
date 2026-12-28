@@ -89,23 +89,29 @@ test('dark done-tints are clearly different: Gold vs Orange ≥ 10, every other 
   }
 });
 
-test('1.23: the Food accent reads on both themes and stays apart from every session colour', async () => {
-  const { FOOD_COLORS } = await import('../js/theme.js');
+test('1.23.1: carbs and fat colours reach 3:1 on every surface in both themes and stay apart from each other and the accent', async () => {
+  const { MACRO_COLORS } = await import('../js/theme.js');
   const { readFileSync } = await import('node:fs');
-  for (const [name, f] of Object.entries(FOOD_COLORS)) {
+  for (const [name, m] of Object.entries(MACRO_COLORS)) {
     const t = THEMES[name];
-    assert.ok(contrast(f.base, t.card) >= 3, `${name} food mark on the card: ${contrast(f.base, t.card).toFixed(2)}`);
-    assert.ok(contrast('#FFFFFF', f.block) >= 4.5, `${name} white on the food band: ${contrast('#FFFFFF', f.block).toFixed(2)}`);
-    assert.ok(contrast(t.text, f.tint) >= 4.5 && contrast(t.sec, f.tint) >= 4.5, `${name} text on the food tint`);
-    assert.ok(contrast(f.base, t.page) >= 3, `${name} food mark on the page`);
-    for (const slug of ['red', 'blue', 'gold', 'green', 'violet', 'orange', 'cyan', 'pink']) {
-      const d = dE(f.base, SESSION_COLORS[slug].base);
-      assert.ok(d >= 10, `${name} food vs ${slug}: ΔE ${d.toFixed(1)}`);
+    for (const [k, c] of Object.entries(m)) {
+      for (const surface of ['card', 'page', 'well']) assert.ok(contrast(c, t[surface]) >= 3, `${name} ${k} on ${surface}: ${contrast(c, t[surface]).toFixed(2)}`);
+      assert.ok(dE(c, t.accent) >= 15, `${name} ${k} vs the accent: ΔE ${dE(c, t.accent).toFixed(1)}`);
     }
+    assert.ok(dE(m.carbs, m.fat) >= 15, `${name} carbs vs fat: ΔE ${dE(m.carbs, m.fat).toFixed(1)}`);
   }
   const css = readFileSync(new URL('../css/styles.css', import.meta.url), 'utf8');
-  for (const [name, f] of Object.entries(FOOD_COLORS)) {
-    const block = css.match(new RegExp(`/\\* food-${name} \\*/([^}]*)`))?.[1] ?? '';
-    assert.ok(block.includes(`--food: ${f.base}`) && block.includes(`--food-block: ${f.block}`) && block.includes(`--food-tint: ${f.tint}`), `styles.css ${name} food tokens match theme.js`);
+  for (const [name, m] of Object.entries(MACRO_COLORS)) {
+    const block = css.match(new RegExp(`/\\* macro-${name} \\*/([^}]*)`))?.[1] ?? '';
+    assert.ok(block.includes(`--carbs: ${m.carbs}`) && block.includes(`--fat: ${m.fat}`), `styles.css ${name} macro tokens match theme.js`);
   }
+  assert.match(css, /--food: var\(--accent\); --food-block: var\(--accent-block\); --food-tint: var\(--accent-tint\);/, 'the food log uses the indigo accent, no hue of its own');
+});
+
+test('1.23.1: the darker dark background: cards stay visibly lighter than it, text keeps its contrast', () => {
+  const d = THEMES.dark;
+  assert.equal(d.page, '#0A0C1C');
+  assert.ok(contrast(d.card, d.page) >= 1.2 && dE(d.card, d.page) >= 8, `card vs page: ${contrast(d.card, d.page).toFixed(2)}:1, ΔE ${dE(d.card, d.page).toFixed(1)}`);
+  assert.ok(dE(d.well, d.page) > dE(d.card, d.page), 'the well (inside cards) is lighter again');
+  assert.ok(contrast(d.text, d.page) >= 7 && contrast(d.sec, d.page) >= 4.5, 'text and secondary text on the page');
 });

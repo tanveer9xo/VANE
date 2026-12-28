@@ -65,23 +65,26 @@ export function renderFood(root, dateArg) {
           h('p', { class: 'food-big num', id: 'food-left' }, tg.protein ? (pLeft > 0 ? `${one.format(pLeft)} g protein to go` : 'Protein target reached') : `${one.format(t.protein)} g protein`),
           h('p', { class: 'food-band-line' }, targetLink(tg.protein ? `Target ${int.format(tg.protein.lo)} g, edit` : 'Set a protein target'))))
       : h('div', { class: 'food-band-main' },
-        tg.kcal ? h('span', { class: 'food-band-ring' }, ring(t.kcal / tg.kcal, { size: 84, stroke: 9, cls: 'on-band', over: !!left?.over }),
+        tg.kcal ? h('span', { class: 'food-band-ring' }, ring(t.kcal / tg.kcal, { size: 84, stroke: 9, over: !!left?.over }),
           h('span', { class: 'ring-num num', 'aria-hidden': 'true' }, int.format(t.kcal), h('small', {}, 'eaten'))) : null,
         h('div', { class: 'food-band-text' },
           h('p', { class: 'food-big num', id: 'food-left' }, left ? `${int.format(left.value)} kcal ${left.over ? 'over' : 'left'}` : `${int.format(t.kcal)} kcal eaten`),
           left ? h('p', { class: 'sr-only' }, `${int.format(t.kcal)} kcal eaten`) : null,
           h('p', { class: 'food-band-line' }, targetLink(kcalTargetText))));
-    return h('section', { class: 'food-band', id: 'food-band', 'aria-label': `Food on ${formatDayTitle(date)}` },
+    return h('section', { class: 'card food-band', id: 'food-band', 'aria-label': `Food on ${formatDayTitle(date)}` },
       h('nav', { class: 'food-datenav', 'aria-label': 'Day' },
-        h('button', { class: 'icon-btn on-block', type: 'button', 'aria-label': `Previous day, ${formatDayTitle(addDays(date, -1))}`, dataset: { fkey: 'prev' }, onclick: () => go(addDays(date, -1)) }, icon('chevL')),
+        h('button', { class: 'icon-btn food-day-step', type: 'button', 'aria-label': `Previous day, ${formatDayTitle(addDays(date, -1))}`, dataset: { fkey: 'prev' }, onclick: () => go(addDays(date, -1)) }, icon('chevL')),
         h('button', {
           class: 'food-date', type: 'button', id: 'food-date', dataset: { fkey: 'date' },
           onclick: async () => { const d = await dateSheet({ title: 'Go to a day', value: date }); if (d) go(d); },
         }, h('span', {}, dayLabel(date))),
-        h('button', { class: 'icon-btn on-block', type: 'button', 'aria-label': `Next day, ${formatDayTitle(addDays(date, 1))}`, dataset: { fkey: 'next' }, onclick: () => go(addDays(date, 1)) }, icon('chevR'))),
+        h('button', { class: 'icon-btn food-day-step', type: 'button', 'aria-label': `Next day, ${formatDayTitle(addDays(date, 1))}`, dataset: { fkey: 'next' }, onclick: () => go(addDays(date, 1)) }, icon('chevR'))),
       main,
       proteinBar(t.protein, tg),
-      t.carbs || t.fat ? h('p', { class: 'food-band-line num', id: 'food-macros' }, [t.carbs ? `Carbs ${one.format(t.carbs)} g` : null, t.fat ? `Fat ${one.format(t.fat)} g` : null].filter(Boolean).join(' · ')) : null,
+      // Carbs and fat (only when logged): amber and teal, each with its label and number.
+      t.carbs || t.fat ? h('p', { class: 'food-macros', id: 'food-macros' },
+        [['carbs', 'Carbs', t.carbs], ['fat', 'Fat', t.fat]].filter(([, , v]) => v).map(([k, label, v]) => h('span', { class: `food-macro ${k}`, dataset: { macro: k } },
+          h('span', { class: 'food-macro-dot', 'aria-hidden': 'true' }), `${label} `, h('strong', { class: 'num' }, `${one.format(v)} g`)))) : null,
       tg.floorNote ? h('p', { class: 'food-band-note', id: 'food-floor' }, icon('info'), ' ', tg.floorNote) : null,
       !tg.kcal && !tg.protein ? h('p', { class: 'food-band-note' }, 'No targets yet: set one above, or switch on Nutrition in Settings for an estimate.') : null);
   }
@@ -120,26 +123,28 @@ export function renderFood(root, dateArg) {
     const proteinOnly = po();
     const w = weekStrip(store.state.foodLog, date, { weekStartsOn: store.state.settings.weekStartsOn, today, target: proteinOnly ? null : tg.kcal });
     const pmax = Math.max(tg.protein?.hi ?? 0, ...w.days.map((d) => d.protein ?? 0)) * 1.1 || 1;
+    const targetFrac = proteinOnly ? (tg.protein ? tg.protein.lo / pmax : null) : w.targetFrac;
     return h('section', { class: 'card food-strip', id: 'food-strip', 'aria-labelledby': 'food-strip-h' },
       h('div', { class: 'food-strip-head' },
-        h('h2', { id: 'food-strip-h' }, w.thisWeek ? 'This week' : `Week of ${formatShort(w.start, today)}`),
-        (proteinOnly ? tg.protein : tg.kcal) ? h('span', { class: 'food-strip-key' }, h('span', { class: 'key-line dash', 'aria-hidden': 'true' }), proteinOnly ? `Target ${int.format(tg.protein.lo)} g` : `Target ${int.format(tg.kcal)}`) : null),
-      h('div', { class: 'food-strip-cols', role: 'list' }, w.days.map((d) => {
-        const frac = proteinOnly ? (d.logged ? d.protein / pmax : null) : d.frac;
-        const v = proteinOnly ? (d.logged ? `${one.format(d.protein)} g protein` : null) : (d.logged ? `${int.format(d.kcal)} kcal, ${one.format(d.protein)} g protein` : null);
-        return h('div', { role: 'listitem', class: 'food-strip-item' }, h('button', {
-          type: 'button', class: `food-strip-day${d.isToday ? ' today' : ''}${d.selected ? ' selected' : ''}${d.logged ? '' : ' none'}`,
-          'aria-current': d.selected ? 'date' : null, dataset: { day: d.date, fkey: `strip-${d.date}` },
-          'aria-label': `${formatDayTitle(d.date)}${d.isToday ? ', today' : ''}: ${v ?? 'not logged'}`,
-          onclick: () => { if (d.date !== date) go(d.date); },
-        },
-        h('span', { class: 'food-strip-box', 'aria-hidden': 'true' },
-          !proteinOnly && w.targetFrac ? h('span', { class: 'food-strip-target', style: `bottom:${Math.min(100, w.targetFrac * 100)}%` }) : null,
-          proteinOnly && tg.protein ? h('span', { class: 'food-strip-target', style: `bottom:${Math.min(100, (tg.protein.lo / pmax) * 100)}%` }) : null,
-          frac != null ? h('span', { class: 'food-strip-bar', style: `height:${Math.max(4, Math.min(100, frac * 100))}%` }) : h('span', { class: 'food-strip-empty' })),
-        h('span', { class: 'food-strip-label', 'aria-hidden': 'true' }, weekday(d.date).slice(0, 3)),
-        h('span', { class: 'food-strip-num num', 'aria-hidden': 'true' }, d.logged ? (proteinOnly ? one.format(d.protein) : (d.kcal >= 1000 ? `${one.format(d.kcal / 1000)}k` : int.format(d.kcal))) : '–')));
-      })),
+        h('h2', { id: 'food-strip-h' }, w.thisWeek ? 'This week' : `Week of ${formatShort(w.start, today)}`)),
+      h('div', { class: 'food-strip-plot' },
+        // One dashed target line across the plot only (first bar to last), drawn above the columns, with its label.
+        targetFrac != null ? h('span', { class: 'food-strip-target', id: 'food-strip-target', 'aria-hidden': 'true', style: `top:calc(6px + 64px * ${(1 - Math.min(1, targetFrac)).toFixed(4)})` },
+          h('span', { class: 'food-strip-target-label num' }, proteinOnly ? `Target ${int.format(tg.protein.lo)} g` : `Target ${int.format(tg.kcal)}`)) : null,
+        h('div', { class: 'food-strip-cols', role: 'list' }, w.days.map((d) => {
+          const frac = proteinOnly ? (d.logged ? d.protein / pmax : null) : d.frac;
+          const v = proteinOnly ? (d.logged ? `${one.format(d.protein)} g protein` : null) : (d.logged ? `${int.format(d.kcal)} kcal, ${one.format(d.protein)} g protein` : null);
+          return h('div', { role: 'listitem', class: 'food-strip-item' }, h('button', {
+            type: 'button', class: `food-strip-day${d.isToday ? ' today' : ''}${d.selected ? ' selected' : ''}${d.logged ? '' : ' none'}`,
+            'aria-current': d.selected ? 'date' : null, dataset: { day: d.date, fkey: `strip-${d.date}` },
+            'aria-label': `${formatDayTitle(d.date)}${d.isToday ? ', today' : ''}: ${v ?? 'not logged'}`,
+            onclick: () => { if (d.date !== date) go(d.date); },
+          },
+          h('span', { class: 'food-strip-box', 'aria-hidden': 'true' },
+            frac != null ? h('span', { class: 'food-strip-bar', style: `height:${Math.max(4, Math.min(100, frac * 100))}%` }) : h('span', { class: 'food-strip-empty' })),
+          h('span', { class: 'food-strip-label', 'aria-hidden': 'true' }, weekday(d.date).slice(0, 3)),
+          h('span', { class: 'food-strip-num num', 'aria-hidden': 'true' }, d.logged ? (proteinOnly ? one.format(d.protein) : (d.kcal >= 1000 ? `${one.format(d.kcal / 1000)}k` : int.format(d.kcal))) : '–')));
+        }))),
       h('p', { class: 'fine num', id: 'food-strip-cap' }, weekCaption(w, { proteinOnly, int: (n) => int.format(n), one: (n) => one.format(n) })));
   }
 
