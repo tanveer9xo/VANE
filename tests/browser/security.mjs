@@ -129,7 +129,11 @@ const evil = `{
   "splits": [{ "id": "s-x", "name": ${J(XSS_SVG)}, "days": { "mon": "t-evil" }, "types": [{ "id": "t-evil", "name": ${J(XSS_SCRIPT)} }],
     "templates": { "t-evil": [{ "name": ${J(XSS_IMG)} }] } }],
   "nutrition": { "enabled": true, "sex": "<x>", "birthYear": "1990<script>" },
-  "intake": { "__proto__": { "kcal": 1 }, "2026-11-18": { "kcal": "<1>", "protein": 100 } }
+  "intake": { "__proto__": { "kcal": 1 }, "2026-11-18": { "kcal": "<1>", "protein": 100 } },
+  "foodLog": { "__proto__": [{ "id": "p", "kcal": 1 }], "2026-11-18": [{ "id": "e-x", "name": ${J(XSS_IMG)}, "kcal": 500, "protein": "NaN", "servings": 1,
+    "ingredients": [{ "name": ${J(XSS_SCRIPT)}, "qty": 1, "kcal": 1 }] }, { "id": "<bad>", "kcal": 1 }, { "id": "e-y", "kcal": -5 }] },
+  "meals": [{ "id": "m-x", "title": ${J(XSS_SVG)}, "ingredients": [{ "name": ${J(XSS_IMG)}, "qty": 2, "unit": "<b>", "kcal": 99999 }] }, { "id": "__proto__", "title": "p" }],
+  "foodIngredients": [{ "id": "i-x", "name": ${J(XSS_SCRIPT)}, "unit": ${J(XSS_IMG)}, "kcal": 78 }, { "id": "constructor", "name": "c" }]
 }`;
 check(await importFile('evil.json', evil), 'the malicious backup is accepted (as data) after confirming');
 for (const h of ['#/', '#/cal/2026-11', '#/day/2026-11-18', '#/plan', '#/progress', '#/progress/~records', '#/progress/~body', '#/progress/~consistency', '#/settings', '#/settings/profile', '#/settings/nutrition']) await go(h);
@@ -141,6 +145,16 @@ await go('#/plan');
 check((await text('.my-split-name')).includes('<svg') && (await ev(`!document.querySelector('.my-split [onload]')`)), 'saved split names stay text');
 check((await ev('({}).polluted')) === undefined && (await ev('Object.prototype.polluted')) === undefined, 'Object.prototype not polluted');
 check((await store('m.state.types.filter(t => t.id === "__proto__").length')) === 0 && (await store('m.state.types.find(t => t.id === "t-evil").color')) === null, 'a "__proto__" type and a bad colour are dropped');
+// 1.22: the food log's text from a file is only ever text; broken numbers and prototype keys are dropped.
+await ev(`import('./js/store.js').then(async (m) => { await m.saveFoodSettings({ enabled: true }); return true; })`);
+for (const h of ['#/food/2026-11-18', '#/progress/~food', '#/settings/food', '#/day/2026-11-18']) await go(h);
+await go('#/food/2026-11-18');
+await ev(`document.querySelector('#food-entries .food-entry-main')?.click(); true`);
+await new Promise((r) => setTimeout(r, 300));
+check((await ev('window.__xss')) === undefined && (await ev(`document.querySelectorAll('main img, main script, main svg[onload], main [onerror], main [onload]').length`)) === 0, 'food entries, meals and ingredients from the file: nothing ran, no element made it in');
+check((await text('#food-entries .food-entry-name')).includes('<img src=x') && (await text('.food-lines-view')).includes('<script>') && (await text('#food-meals .food-entry-name')).includes('<svg onload'), 'their names show as plain text');
+check(J(await store('[Object.keys(m.state.foodLog), m.state.foodLog["2026-11-18"].map(e => [e.id, e.protein]), m.state.meals.map(x => x.id), m.state.meals[0].ingredients[0].kcal, m.state.foodIngredients.map(i => i.id)]')) === J([['2026-11-18'], [['e-x', null]], ['m-x'], 0, ['i-x']]),
+  'a "__proto__" day, bad ids, NaN and out-of-range numbers are dropped');
 check(J(await ev('window.__csp')) === '[]', `still no CSP violations (${J(await ev('window.__csp'))})`);
 
 // ---- files that are refused, with a message, changing nothing ----

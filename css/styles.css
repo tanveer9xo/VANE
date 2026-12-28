@@ -1242,3 +1242,67 @@ html[data-framed] body { display: none !important; }
 .dumbbell-row { min-height: 48px; }
 /* A 44 px touch area for the switch, as on the program screen: the transparent border counts. */
 .dumbbell-row .switch { box-sizing: border-box; width: 64px; height: 44px; margin: 0 -6px 0 0; border: 6px solid transparent; background-clip: padding-box; flex: none; }
+/* ---------- 1.22: food log ---------- */
+.food-day-card .icon:first-child { color: var(--accent); }
+.food-day-card small { white-space: normal; }
+.food-datenav { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 6px; margin-bottom: 10px; }
+.food-date { min-height: 44px; justify-content: center; min-width: 0; padding: 0 8px; }
+.food-date span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.food-totals { display: flex; flex-direction: column; gap: 14px; }
+.food-bar { display: flex; flex-direction: column; gap: 6px; }
+.food-bar-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-weight: 700; }
+.food-bar-head .num { color: var(--sec); font-weight: 600; }
+.food-track { position: relative; height: 12px; border-radius: 99px; background: var(--well); box-shadow: inset 0 0 0 1px var(--line); }
+.food-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; background: var(--accent); }
+.food-mark { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--text); border-radius: 1px; }
+.food-mark.lo { background: var(--sec); }
+.food-left { margin: 0; font-weight: 700; font-size: 1.05rem; }
+.food-floor { margin: 0; }
+.food-add { min-height: 52px; }
+.food-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.food-list > li + li { border-top: 1px solid var(--line); }
+.food-entry-row, .food-saved-row { display: flex; align-items: center; gap: 4px; }
+.food-entry-main { flex: 1; min-width: 0; min-height: 56px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px;
+  padding: 6px 2px; border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.food-entry-name { font-weight: 700; overflow-wrap: anywhere; }
+.food-entry-sum { grid-column: 1; color: var(--sec); font-size: 0.875rem; font-weight: 600; overflow-wrap: anywhere; }
+.food-chev { grid-column: 2; grid-row: 1 / span 2; color: var(--sec); }
+.food-entry-sum .calc-tag { margin-left: 6px; }
+.food-lines-view { list-style: none; margin: 0 0 8px; padding: 8px 12px; border-radius: 12px; background: var(--well); display: flex; flex-direction: column; gap: 4px; font-size: 0.875rem; color: var(--text); overflow-wrap: anywhere; }
+.food-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.food-actions .btn { flex: 1 1 140px; }
+.food-saved { display: flex; flex-direction: column; gap: 10px; }
+.food-saved h2 { margin-bottom: 0; }
+.food-sub { margin: 4px 0 0; font-size: 0.9375rem; }
+.food-text { width: 100%; box-sizing: border-box; min-height: 48px; }
+.food-num { width: 100%; box-sizing: border-box; min-height: 48px; text-align: left; font-variant-numeric: tabular-nums; }
+.food-form { gap: 12px; }
+.food-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.food-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.food-field label, .food-field .label { font-weight: 700; font-size: 0.875rem; margin: 0; }
+.food-field.wide { grid-column: 1 / -1; }
+.food-more summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; color: var(--accent); }
+.food-servings { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.food-servings .seg { flex: 1 1 200px; }
+.food-servings .seg-btn { flex: 1; min-height: 44px; }
+.food-servings .food-num { flex: 0 1 96px; width: 96px; }
+.food-calc { margin: 0; }
+.food-err { margin: 0; color: var(--text); font-weight: 700; padding: 8px 12px; border-radius: 10px; background: var(--well); box-shadow: inset 3px 0 0 var(--accent); }
+.food-err[hidden], .food-calc[hidden] { display: none; }
+.food-lines { display: flex; flex-direction: column; gap: 10px; }
+.food-line { padding: 12px; border-radius: 14px; background: var(--well); display: flex; flex-direction: column; gap: 8px; }
+.food-line .food-text, .food-line .food-num { background: var(--card); }
+.food-line-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.food-meal-total { margin: 0; font-weight: 700; }
+.food-menu-servings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 6px; }
+.food-menu-servings .btn { min-height: 48px; }
+.food-switch .switch, .food-asmeal .switch { box-sizing: border-box; width: 64px; height: 44px; margin: 0 -6px 0 0; border: 6px solid transparent; background-clip: padding-box; }
+.food-week-avg { margin: 0; font-size: 1.1rem; font-weight: 700; }
+.food-weeks { margin-top: 10px; }
+.food-cut-line { margin: 0; font-size: 1.1rem; font-weight: 700; }
+.food-cut-lifts { margin: 4px 0; }
+.tag-guide { margin-left: 8px; padding: 2px 8px; border-radius: var(--r-pill); background: var(--accent-tint); color: var(--text); font-size: 0.75rem; font-weight: 700; vertical-align: 2px; }
+.chart .target-line { stroke: var(--text); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.key-line.dash { background: repeating-linear-gradient(90deg, var(--text) 0 4px, transparent 4px 7px); }
+.day-bars .chart-stage { min-height: 160px; }
+.food-saved .seg-btn { min-height: 44px; }

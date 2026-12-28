@@ -7,6 +7,7 @@ export const TABLER = {
   "arrow-right": "<path d=\"M5 12l14 0\"/> <path d=\"M13 18l6 -6\"/> <path d=\"M13 6l6 6\"/>",
   "arrow-up": "<path d=\"M12 5l0 14\"/> <path d=\"M18 11l-6 -6\"/> <path d=\"M6 11l6 -6\"/>",
   "arrows-exchange": "<path d=\"M7 10h14l-4 -4\"/> <path d=\"M17 14h-14l4 4\"/>",
+  "bowl": "<path d=\"M4 9h16a1 1 0 0 1 1 1v.5c0 2.5 -2.5 5.5 -5 6.5v1a1 1 0 0 1 -1 1h-6a1 1 0 0 1 -1 -1v-1c-2.5 -1 -5 -4 -5 -6.5v-.5a1 1 0 0 1 1 -1z\"/> <path d=\"M9 6c0 -1 1 -1 1 -2\"/> <path d=\"M13 6c0 -1 1 -1 1 -2\"/>", // 1.22: food (drawn for VANE in the Tabler style)
   "barbell": "<path d=\"M2 12h1\"/> <path d=\"M6 8h-2a1 1 0 0 0 -1 1v6a1 1 0 0 0 1 1h2\"/> <path d=\"M6 7v10a1 1 0 0 0 1 1h1a1 1 0 0 0 1 -1v-10a1 1 0 0 0 -1 -1h-1a1 1 0 0 0 -1 1z\"/> <path d=\"M9 12h6\"/> <path d=\"M15 7v10a1 1 0 0 0 1 1h1a1 1 0 0 0 1 -1v-10a1 1 0 0 0 -1 -1h-1a1 1 0 0 0 -1 1z\"/> <path d=\"M18 8h2a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-2\"/> <path d=\"M22 12h-1\"/>",
   "bell": "<path d=\"M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6\"/> <path d=\"M9 17v1a3 3 0 0 0 6 0v-1\"/>",
   "bike": "<path d=\"M5 18m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0\"/> <path d=\"M19 18m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0\"/> <path d=\"M12 19l0 -4l-3 -3l5 -4l2 3l3 0\"/> <path d=\"M17 5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\"/>",

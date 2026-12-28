@@ -1,0 +1,375 @@
+// Food log (1.22): calories and protein, with saved meals made of ingredients. Pure functions — no DOM, no storage.
+// Everything is optional and stays on this phone. Tests in tests/food.test.js.
+//
+//   settings.food = { enabled, proteinOnly, kcal (override) | null, protein (override, g) | null }
+//   foodLog      = { 'YYYY-MM-DD': [entry] }
+//   entry        = { id, name, kcal | null, kcalCalc, protein | null, carbs | null, fat | null, servings, at,
+//                    mealId?, ingredients?: [line] }       numbers are for ONE serving; totals × servings
+//   meals        = [{ id, title, ingredients: [line] (0–30), kcal, protein, carbs, fat (typed in, used only with no
+//                    ingredients), uses, lastUsed, createdAt }]
+//   line         = { name, qty, unit, kcal, protein, carbs, fat }   numbers for that quantity
+//   ingredients  = [{ id, name, unit, kcal, protein, carbs, fat, createdAt }]   numbers for ONE unit ("1 egg = 78 kcal")
+//
+// A logged entry is a snapshot: its title and ingredient lines are copied, so editing or deleting a saved meal or
+// ingredient later never changes it. kcal left blank with macros given is worked out as 4/4/9 and marked "calculated".
+import { addDays, startOfWeek, isValidISODate } from './dates.js';
+import { movingAverage } from './body.js';
+
+export const FOOD_LIMITS = { name: 60, kcal: 5000, macro: 500, ingredients: 30, servings: 20, qty: 1000, entriesPerDay: 100, days: 5000, meals: 500, savedIngredients: 1000, unit: 20 };
+export const SERVINGS = [0.5, 1, 1.5, 2];
+export const DEFAULT_FOOD = { enabled: false, proteinOnly: false, kcal: null, protein: null };
+export const KCAL_FLOOR = 1200;
+const MACROS = ['protein', 'carbs', 'fat'];
+const RESERVED = new Set(['__proto__', 'constructor', 'prototype']);
+
+const r1 = (n) => Math.round(n * 10) / 10;
+const r2 = (n) => Math.round(n * 100) / 100;
+const isDate = (s) => typeof s === 'string' && isValidISODate(s);
+const text = (v, max = FOOD_LIMITS.name) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
+const idOk = (v) => typeof v === 'string' && /^[A-Za-z0-9_-]{1,60}$/.test(v);
+let seq = 0;
+export const newId = (prefix = 'f') => `${prefix}-${Date.now().toString(36)}${(seq++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+/**
+ * A number typed or stored: "12,5" ok; blank → null; NaN, negative or above max → undefined (invalid).
+ */
+export function readNum(v, max, min = 0, dp = 1) {
+  if (v == null || v === '') return null;
+  if (typeof v === 'string' && !v.trim()) return null;
+  const n = typeof v === 'number' ? v : Number(String(v).trim().replace(',', '.'));
+  return Number.isFinite(n) && n >= min && n <= max ? Math.round(n * 10 ** dp) / 10 ** dp : undefined;
+}
+const num = (v, max, min = 0, dp = 1) => { const n = readNum(v, max, min, dp); return n === undefined ? null : n; };
+const r3 = (n) => Math.round(n * 1000) / 1000;
+
+/** kcal from macros (4 per g protein and carbs, 9 per g fat). */
+export const kcalFromMacros = ({ protein, carbs, fat }) => Math.round(4 * (protein ?? 0) + 4 * (carbs ?? 0) + 9 * (fat ?? 0));
+
+/**
+ * The quick-add form → { values } or { error }. kcal required unless macros are given (then calculated);
+ * in protein-only mode protein is required instead and kcal may stay empty.
+ *   input: { name, kcal, protein, carbs, fat, servings } (strings or numbers)
+ */
+export function readQuickAdd(input, { proteinOnly = false } = {}) {
+  const name = text(input.name);
+  const kcal = readNum(input.kcal, FOOD_LIMITS.kcal);
+  const m = Object.fromEntries(MACROS.map((k) => [k, readNum(input[k], FOOD_LIMITS.macro)]));
+  const servings = readNum(input.servings ?? 1, FOOD_LIMITS.servings, 0.1);
+  if (kcal === undefined) return { error: `Calories must be 0 to ${FOOD_LIMITS.kcal.toLocaleString('en')} kcal.`, field: 'kcal' };
+  for (const k of MACROS) if (m[k] === undefined) return { error: `${k[0].toUpperCase()}${k.slice(1)} must be 0 to ${FOOD_LIMITS.macro} g.`, field: k };
+  if (servings == null || servings === undefined || servings <= 0) return { error: 'Servings must be more than 0 (up to 20).', field: 'servings' };
+  const anyMacro = MACROS.some((k) => m[k] != null);
+  if (proteinOnly && m.protein == null) return { error: 'Enter the protein.', field: 'protein' };
+  if (!proteinOnly && kcal == null && !anyMacro) return { error: 'Enter the calories (or the protein, carbs and fat).', field: 'kcal' };
+  const calc = kcal == null && anyMacro;
+  const k = calc ? kcalFromMacros(m) : kcal;
+  if (k != null && k > FOOD_LIMITS.kcal) return { error: `That works out to over ${FOOD_LIMITS.kcal.toLocaleString('en')} kcal.`, field: 'kcal' };
+  return { values: { name, kcal: k, kcalCalc: calc, ...m, servings } };
+}
+
+// ---------- ingredients and meals ----------
+
+/** One ingredient line (numbers for its quantity), cleaned; null if unusable. */
+export function normalizeLine(raw) {
+  const name = text(raw?.name);
+  const qty = num(raw?.qty, FOOD_LIMITS.qty, 0.01);
+  const kcal = num(raw?.kcal, FOOD_LIMITS.kcal);
+  if (!name || qty == null || qty <= 0) return null;
+  return { name, qty, unit: text(raw?.unit, FOOD_LIMITS.unit), kcal: kcal ?? 0, protein: num(raw?.protein, FOOD_LIMITS.macro), carbs: num(raw?.carbs, FOOD_LIMITS.macro), fat: num(raw?.fat, FOOD_LIMITS.macro) };
+}
+
+/** A line at a new quantity: its numbers scale with it. */
+export function scaleLine(line, qty) {
+  const q = num(qty, FOOD_LIMITS.qty, 0.01);
+  if (!q || !line.qty) return line;
+  const f = q / line.qty;
+  const sc = (v, max) => (v == null ? null : Math.min(max, r1(v * f)));
+  return { ...line, qty: q, kcal: Math.min(FOOD_LIMITS.kcal, r1(line.kcal * f)), protein: sc(line.protein, FOOD_LIMITS.macro), carbs: sc(line.carbs, FOOD_LIMITS.macro), fat: sc(line.fat, FOOD_LIMITS.macro) };
+}
+
+/** A saved ingredient (numbers for one unit) at a quantity → a line. */
+export const lineFromIngredient = (ing, qty = 1) => scaleLine({ name: ing.name, qty: 1, unit: ing.unit, kcal: ing.kcal, protein: ing.protein, carbs: ing.carbs, fat: ing.fat }, qty);
+
+/** A line saved to the Ingredients list: its numbers per one unit. */
+export function ingredientFromLine(line, id = newId('i'), now = Date.now()) {
+  const per = (v) => (v == null ? null : r3(v / line.qty));
+  return normalizeIngredient({ id, name: line.name, unit: line.unit, kcal: per(line.kcal), protein: per(line.protein), carbs: per(line.carbs), fat: per(line.fat), createdAt: now });
+}
+
+/** Sum of lines: { kcal, protein, carbs, fat } (a macro is null when no line has it). */
+export function sumLines(lines) {
+  const out = { kcal: 0, protein: null, carbs: null, fat: null };
+  for (const l of lines ?? []) {
+    out.kcal += l.kcal ?? 0;
+    for (const k of MACROS) if (l[k] != null) out[k] = r1((out[k] ?? 0) + l[k]);
+  }
+  out.kcal = Math.round(out.kcal);
+  return out;
+}
+
+/** A meal's totals for one serving: the sum of its ingredients, or its own numbers when it has none. */
+export function mealTotals(meal) {
+  if (meal.ingredients?.length) return sumLines(meal.ingredients);
+  return { kcal: meal.kcal ?? 0, protein: meal.protein ?? null, carbs: meal.carbs ?? null, fat: meal.fat ?? null };
+}
+
+export function normalizeMeal(raw) {
+  const title = text(raw?.title);
+  if (!title || !idOk(raw?.id) || RESERVED.has(raw.id)) return null;
+  const ingredients = (Array.isArray(raw.ingredients) ? raw.ingredients : []).slice(0, FOOD_LIMITS.ingredients).map(normalizeLine).filter(Boolean);
+  const t = Number.isFinite(raw.createdAt) && raw.createdAt > 0 ? raw.createdAt : 0;
+  return {
+    id: raw.id, title, ingredients,
+    kcal: num(raw.kcal, FOOD_LIMITS.kcal) ?? 0, protein: num(raw.protein, FOOD_LIMITS.macro), carbs: num(raw.carbs, FOOD_LIMITS.macro), fat: num(raw.fat, FOOD_LIMITS.macro),
+    uses: Number.isInteger(raw.uses) && raw.uses >= 0 ? Math.min(raw.uses, 1e6) : 0,
+    lastUsed: Number.isFinite(raw.lastUsed) && raw.lastUsed > 0 ? raw.lastUsed : 0,
+    createdAt: t,
+  };
+}
+
+export function normalizeIngredient(raw) {
+  const name = text(raw?.name);
+  if (!name || !idOk(raw?.id) || RESERVED.has(raw.id)) return null;
+  return {
+    // Per one unit, to 3 decimals (a gram of rice is 1.3 kcal, 0.027 g protein)
+    id: raw.id, name, unit: text(raw.unit, FOOD_LIMITS.unit), kcal: num(raw.kcal, FOOD_LIMITS.kcal, 0, 3) ?? 0,
+    protein: num(raw.protein, FOOD_LIMITS.macro, 0, 3), carbs: num(raw.carbs, FOOD_LIMITS.macro, 0, 3), fat: num(raw.fat, FOOD_LIMITS.macro, 0, 3),
+    createdAt: Number.isFinite(raw.createdAt) && raw.createdAt > 0 ? raw.createdAt : 0,
+  };
+}
+
+const uniqueById = (list, max) => {
+  const seen = new Set();
+  return list.filter((x) => x && !seen.has(x.id) && seen.add(x.id)).slice(0, max);
+};
+export const normalizeMeals = (raw) => uniqueById((Array.isArray(raw) ? raw : []).slice(0, FOOD_LIMITS.meals * 2).map(normalizeMeal), FOOD_LIMITS.meals);
+export const normalizeIngredients = (raw) => uniqueById((Array.isArray(raw) ? raw : []).slice(0, FOOD_LIMITS.savedIngredients * 2).map(normalizeIngredient), FOOD_LIMITS.savedIngredients);
+
+// ---------- entries ----------
+
+export function normalizeEntry(raw) {
+  if (!raw || typeof raw !== 'object' || !idOk(raw.id)) return null;
+  const servings = num(raw.servings, FOOD_LIMITS.servings, 0.1);
+  const kcal = num(raw.kcal, FOOD_LIMITS.kcal);
+  const m = Object.fromEntries(MACROS.map((k) => [k, num(raw[k], FOOD_LIMITS.macro)]));
+  if (kcal == null && m.protein == null && m.carbs == null && m.fat == null) return null; // nothing to count
+  const ingredients = Array.isArray(raw.ingredients) ? raw.ingredients.slice(0, FOOD_LIMITS.ingredients).map(normalizeLine).filter(Boolean) : [];
+  return {
+    id: raw.id, name: text(raw.name), kcal, kcalCalc: raw.kcalCalc === true && kcal != null, ...m,
+    servings: servings && servings > 0 ? servings : 1,
+    at: Number.isFinite(raw.at) && raw.at > 0 ? raw.at : 0,
+    ...(idOk(raw.mealId) ? { mealId: raw.mealId } : {}),
+    ...(ingredients.length ? { ingredients } : {}),
+  };
+}
+
+/** { date: [entry] } with valid dates and entries only (at most 100 a day). Throws past the day limit. */
+export function normalizeFoodLog(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  const days = Object.keys(raw);
+  if (days.length > FOOD_LIMITS.days) throw new Error(`This backup has ${days.length.toLocaleString('en')} days of food; VANE imports at most ${FOOD_LIMITS.days.toLocaleString('en')}. Nothing was imported.`);
+  for (const date of days) {
+    if (!isDate(date) || RESERVED.has(date) || !Array.isArray(raw[date])) continue;
+    const list = uniqueById(raw[date].slice(0, FOOD_LIMITS.entriesPerDay * 2).map(normalizeEntry), FOOD_LIMITS.entriesPerDay);
+    if (list.length) out[date] = list;
+  }
+  return out;
+}
+
+export function normalizeFoodSettings(raw) {
+  const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const kcal = readNum(r.kcal, 10000, 1);
+  const protein = readNum(r.protein, 1000, 1);
+  return {
+    enabled: r.enabled === true, proteinOnly: r.proteinOnly === true,
+    kcal: kcal == null || kcal === undefined ? null : Math.round(kcal),
+    protein: protein == null || protein === undefined ? null : Math.round(protein),
+  };
+}
+
+/** A new entry from the quick-add values. */
+export const quickEntry = (values, id = newId('e'), now = Date.now()) => normalizeEntry({ id, at: now, ...values });
+
+/**
+ * An entry logged from a saved meal: its title and (possibly tweaked, for this time only) ingredient lines are copied.
+ * `lines` defaults to the meal's own; the meal itself is never changed here.
+ */
+export function mealEntry(meal, { servings = 1, lines = meal.ingredients, id = newId('e'), now = Date.now() } = {}) {
+  const ing = (lines ?? []).map(normalizeLine).filter(Boolean);
+  const t = ing.length ? sumLines(ing) : mealTotals({ ...meal, ingredients: [] });
+  return normalizeEntry({ id, at: now, name: meal.title, ...t, kcalCalc: false, servings, mealId: meal.id, ingredients: structuredClone(ing) });
+}
+
+/** A saved meal from a one-off entry ("Save as a meal"): its own numbers, no ingredients. */
+export const mealFromEntry = (e, id = newId('m'), now = Date.now()) => normalizeMeal({ id, title: e.name, kcal: e.kcal, protein: e.protein, carbs: e.carbs, fat: e.fat, ingredients: e.ingredients ?? [], createdAt: now, uses: 1, lastUsed: now });
+
+/** One entry's totals (× servings). */
+export function entryTotals(e) {
+  const x = (v) => (v == null ? null : r1(v * e.servings));
+  return { kcal: e.kcal == null ? null : Math.round(e.kcal * e.servings), protein: x(e.protein), carbs: x(e.carbs), fat: x(e.fat) };
+}
+
+/** A day's totals: { kcal, protein, carbs, fat, entries }. */
+export function dayTotals(entries) {
+  const out = { kcal: 0, protein: 0, carbs: 0, fat: 0, entries: (entries ?? []).length };
+  for (const e of entries ?? []) {
+    const t = entryTotals(e);
+    out.kcal += t.kcal ?? 0;
+    for (const k of MACROS) out[k] = r1(out[k] + (t[k] ?? 0));
+  }
+  out.kcal = Math.round(out.kcal);
+  return out;
+}
+
+/** Copies of entries for another day (new ids and times; same numbers and snapshots). */
+export const copyEntries = (entries, now = Date.now()) => (entries ?? []).map((e, i) => normalizeEntry({ ...structuredClone(e), id: newId('e'), at: now + i }));
+
+/** "Ingredients as text" for the CSV and the expanded row: "2 egg 156 kcal 12 g protein; …". */
+export const lineText = (l, { proteinOnly = false } = {}) => [`${r2(l.qty)}${l.unit ? ` ${l.unit}` : ''} ${l.name}`, proteinOnly ? null : `${Math.round(l.kcal)} kcal`, l.protein != null ? `${l.protein} g protein` : null].filter(Boolean).join(', ');
+
+// ---------- saved meals: order and search ----------
+
+/** Most used first, then most recently used, then newest, then by title. */
+export const rankMeals = (meals) => [...meals].sort((a, b) => b.uses - a.uses || b.lastUsed - a.lastUsed || b.createdAt - a.createdAt || a.title.localeCompare(b.title));
+
+const fold = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+/**
+ * Search meals (by title or any ingredient name) and saved ingredients (by name). Every word must match.
+ * → { meals (ranked), ingredients (by name) }
+ */
+export function searchFood(meals, ingredients, query) {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  const hit = (...fields) => words.every((w) => fields.some((f) => fold(f).includes(w)));
+  return {
+    meals: rankMeals(meals.filter((m) => !words.length || hit(m.title, ...m.ingredients.map((l) => l.name)))),
+    ingredients: [...ingredients].filter((i) => !words.length || hit(i.name, i.unit)).sort((a, b) => a.name.localeCompare(b.name)),
+  };
+}
+
+/** A meal after it's logged: one more use, used now. */
+export const markUsed = (meal, now = Date.now()) => ({ ...meal, uses: meal.uses + 1, lastUsed: now });
+
+/** "Copy and edit": the same meal under a new id, "(copy)" on the title, not used yet. */
+export const duplicateMeal = (meal, id = newId('m'), now = Date.now()) => normalizeMeal({ ...structuredClone(meal), id, title: `${meal.title} (copy)`.slice(0, FOOD_LIMITS.name), uses: 0, lastUsed: 0, createdAt: now });
+
+// ---------- targets ----------
+
+/**
+ * The day's targets: the override in Settings → Food log if set, else the app's estimate (nutrition.js targets), else
+ * none. Protein is the estimate's range (low–high g): the bar fills to the low end, the high end is marked; an override
+ * is a single number. A calorie target under a sensible floor (the estimated BMR, or 1,200 kcal) gets a gentle note.
+ *   estimate: targets() result or null
+ * → { kcal, kcalFrom: 'override' | 'estimate' | null, protein: { lo, hi } | null, proteinFrom, floorNote, bmr }
+ */
+export function foodTargets(food, estimate) {
+  const kcal = food?.kcal ?? estimate?.calories?.target ?? null;
+  const kcalFrom = food?.kcal != null ? 'override' : estimate ? 'estimate' : null;
+  const protein = food?.protein != null ? { lo: food.protein, hi: food.protein } : estimate ? { lo: estimate.protein.lo, hi: estimate.protein.hi } : null;
+  const bmr = estimate ? Math.round((estimate.bmr.lo + estimate.bmr.hi) / 2) : null;
+  let floorNote = null;
+  if (kcal != null && !food?.proteinOnly) {
+    if (bmr != null && kcal < bmr) floorNote = `This target is below your estimated resting energy use (about ${bmr.toLocaleString('en')} kcal). Eating that little every day is hard to keep up; a target at or above it is easier to sustain.`;
+    else if (kcal < KCAL_FLOOR) floorNote = `This target is under ${KCAL_FLOOR.toLocaleString('en')} kcal. That is very little for most adults; a higher target is easier to sustain.`;
+  }
+  return { kcal, kcalFrom, protein, proteinFrom: food?.protein != null ? 'override' : estimate ? 'estimate' : null, floorNote, bmr };
+}
+
+/** Protein still to go to the low end of the target (never negative). null without a target. */
+export const proteinLeft = (eaten, t) => (t?.protein ? Math.max(0, r1(t.protein.lo - (eaten ?? 0))) : null);
+
+// ---------- weeks ----------
+
+/**
+ * A week's averages over LOGGED days only (days with at least one entry), up to `today` (days after it don't count).
+ * → { start, end, days: [{ date, logged, kcal, protein }], logged, counted (days in the week so far), kcal, protein }
+ *   kcal / protein: the average over logged days, or null with none logged.
+ */
+export function weekSummary(foodLog, start, today) {
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const date = addDays(start, i);
+    const list = date <= today ? foodLog[date] ?? [] : [];
+    const t = dayTotals(list);
+    return { date, logged: list.length > 0, kcal: list.length ? t.kcal : null, protein: list.length ? t.protein : null, future: date > today };
+  });
+  const logged = days.filter((d) => d.logged);
+  const avg = (k) => (logged.length ? r1(logged.reduce((n, d) => n + d[k], 0) / logged.length) : null);
+  return { start, end: addDays(start, 6), days, logged: logged.length, counted: days.filter((d) => !d.future).length, kcal: avg('kcal') == null ? null : Math.round(avg('kcal')), protein: avg('protein') };
+}
+
+/** The last `n` weeks (this one last), each from the user's week start. */
+export function recentWeeks(foodLog, today, weekStartsOn = 1, n = 4) {
+  const first = addDays(startOfWeek(today, weekStartsOn), -7 * (n - 1));
+  return Array.from({ length: n }, (_, i) => weekSummary(foodLog, addDays(first, 7 * i), today));
+}
+
+// ---------- bodyweight ----------
+
+export const MIN_WEIGH_INS = 3;
+const weighInsIn = (entries, from, to) => entries.filter((e) => e.weight != null && e.date >= from && e.date <= to).length;
+
+/**
+ * Weekly change of the 7-day average bodyweight for the week starting `start`: the average at the week's end (or
+ * `today` if sooner) minus the average a week before. Only with at least 3 weigh-ins in each of those 7-day windows:
+ * otherwise null (no rate without enough data). → { change (kg), weighIns } | null
+ */
+export function weeklyWeightChange(entries, start, today) {
+  const end = addDays(start, 6) < today ? addDays(start, 6) : today;
+  const prev = addDays(end, -7);
+  const n = weighInsIn(entries, addDays(end, -6), end);
+  if (n < MIN_WEIGH_INS || weighInsIn(entries, addDays(prev, -6), prev) < MIN_WEIGH_INS) return null;
+  const a = movingAverage(entries, end);
+  const b = movingAverage(entries, prev);
+  return a == null || b == null ? null : { change: r2(a - b), weighIns: n };
+}
+
+/** The 7-day moving average for each day in [from, to] that has any weigh-in in its window: [{ date, value, line }]. */
+export function weightSeries(entries, from, to) {
+  const out = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    const e = entries.find((x) => x.date === d && x.weight != null);
+    const avg = movingAverage(entries, d);
+    if (e) out.push({ date: d, value: e.weight, line: avg });
+  }
+  return out;
+}
+
+/**
+ * "Cut check" (a guide): the change in the 7-day-average bodyweight over the last 4 weeks, beside the change in best
+ * est. 1RM for the 3 most-logged compound lifts over the same 4 weeks (best in the latest 2 weeks vs the 2 before).
+ *   body: Body log entries; lifts: [{ name, history: exerciseHistory(…) }] (the caller picks the 3 lifts)
+ * → { weightChange (kg), strengthPct, lifts: [{ name, before, after, pct }] } | null without enough data
+ *   (3+ weigh-ins in the 7 days at each end, and at least one lift with a session in each half).
+ */
+export function cutCheck(body, lifts, today) {
+  const then = addDays(today, -28);
+  if (weighInsIn(body, addDays(today, -6), today) < MIN_WEIGH_INS || weighInsIn(body, addDays(then, -6), then) < MIN_WEIGH_INS) return null;
+  const weightChange = r1(movingAverage(body, today) - movingAverage(body, then));
+  const mid = addDays(today, -13);
+  const rows = [];
+  for (const l of lifts) {
+    const best = (from, to) => Math.max(0, ...l.history.filter((x) => x.date >= from && x.date <= to).map((x) => x.best.e1rm));
+    const before = best(addDays(today, -27), addDays(mid, -1));
+    const after = best(mid, today);
+    if (before > 0 && after > 0) rows.push({ name: l.name, before: r1(before), after: r1(after), pct: r1(((after - before) / before) * 100) });
+  }
+  if (!rows.length) return null;
+  return { weightChange, strengthPct: Math.round(rows.reduce((n, r) => n + r.pct, 0) / rows.length), lifts: rows };
+}
+
+// ---------- CSV ----------
+
+export const FOOD_CSV_HEADER = ['date', 'name', 'servings', 'kcal', 'kcal calculated', 'protein g', 'carbs g', 'fat g', 'saved meal', 'ingredients'];
+/** Rows (one per entry, totals × servings, ingredients as text), oldest day first, in the order logged. */
+export function foodRows(foodLog, meals = []) {
+  const titles = new Map(meals.map((m) => [m.id, m.title]));
+  const rows = [];
+  for (const date of Object.keys(foodLog).sort()) {
+    for (const e of foodLog[date]) {
+      const t = entryTotals(e);
+      rows.push([date, e.name, e.servings, t.kcal ?? '', e.kcalCalc ? 'yes' : 'no', t.protein ?? '', t.carbs ?? '', t.fat ?? '',
+        e.mealId ? titles.get(e.mealId) ?? '(deleted)' : '', (e.ingredients ?? []).map((l) => lineText(l)).join('; ')]);
+    }
+  }
+  return rows;
+}

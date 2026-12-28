@@ -21,6 +21,7 @@ import { formatClock } from '../timer.js';
 import { cardioTotals } from '../cardio.js';
 import { GOALS } from '../profile.js';
 import { nutritionSummary } from './nutrition.js';
+import { foodSummary } from './food.js';
 
 export function renderSettings(root, section) {
   const view = h('div', { class: 'view settings-view' });
@@ -293,6 +294,14 @@ export function renderSettings(root, section) {
       icon('chevR')),
     h('p', { class: 'fine' }, 'Stays on this phone.'));
 
+  // ---- food log (1.22, optional, off by default) ----
+  const foodRow = h('section', { class: 'card', id: 'food', 'aria-labelledby': 'food-h' },
+    h('h2', { id: 'food-h' }, 'Food log'),
+    h('a', { class: 'row-link', href: '#/settings/food', id: 'food-settings-link' },
+      icon('bowl'),
+      h('span', { class: 'row-text' }, h('strong', {}, 'Calories and protein, saved meals'), h('small', { id: 'food-summary' }, foodSummary())),
+      icon('chevR', 'end')));
+
   // ---- nutrition (optional, off by default) ----
   const nutritionRow = h('section', { class: 'card', id: 'nutrition', 'aria-labelledby': 'nutrition-h' },
     h('h2', { id: 'nutrition-h' }, 'Nutrition'),
@@ -303,7 +312,7 @@ export function renderSettings(root, section) {
 
   view.append(
     h('header', { class: 'topbar' }, h('h1', { tabindex: '-1' }, 'Settings')),
-    h('div', { class: 'stack' }, profileCard, unitsCard, nutritionRow, appearance, stats, backup, prefs, restCard, workout, targetsCard, appCard, app, danger));
+    h('div', { class: 'stack' }, profileCard, unitsCard, nutritionRow, foodRow, appearance, stats, backup, prefs, restCard, workout, targetsCard, appCard, app, danger));
   if (section === 'backup') requestAnimationFrame(() => backup.scrollIntoView({ block: 'start' }));
   if (section === 'targets') requestAnimationFrame(() => targetsCard.scrollIntoView({ block: 'start' }));
 

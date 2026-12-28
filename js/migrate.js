@@ -15,6 +15,7 @@ import { normalizeProfile, templatesFollowDefaultStep, profileForExisting } from
 import { normalizeTypes, defaultTypes, withKnownTypes, BUILTIN_IDS } from './types.js';
 import { normalizeSplits } from './splits.js';
 import { normalizeNutrition, normalizeIntake } from './nutrition.js';
+import { normalizeFoodLog, normalizeMeals, normalizeIngredients } from './food.js';
 
 export class MigrationError extends Error {}
 
@@ -91,6 +92,10 @@ export function migrateStored(raw, { today, legacyCardioMinutes = null }) {
         splits: normalizeSplits(m.splits),
         nutrition: normalizeNutrition(m.nutrition),
         intake: normalizeIntake(m.intake),
+        // 1.22, optional: the food log, saved meals and saved ingredients (food.js)
+        foodLog: safeFood(() => normalizeFoodLog(m.foodLog), {}),
+        meals: normalizeMeals(m.meals),
+        foodIngredients: normalizeIngredients(m.foodIngredients),
         skipReasons: normalizeSkipReasons(m.skipReasons),
         lastExportAt: m.lastExportAt ?? null,
       },
@@ -100,6 +105,10 @@ export function migrateStored(raw, { today, legacyCardioMinutes = null }) {
     };
   });
 }
+
+/** Stored food data is never a reason to stop the app: unreadable parts are left out of memory (never deleted). */
+const safeFood = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
+const foodCount = (log) => Object.values(log && typeof log === 'object' ? log : {}).reduce((n, d) => n + (Array.isArray(d) ? d.length : 0), 0);
 
 const setCount = (sessions) => sessions.reduce((n, s) => n + (s?.exercises ?? []).filter((e) => e?.kind !== 'cardio')
   .reduce((k, e) => k + (Array.isArray(e?.sets) ? e.sets.length : 0), 0), 0);
@@ -124,6 +133,13 @@ export function verifyMigration(raw, plan) {
   const splitsBefore = Array.isArray(raw.meta.splits) ? raw.meta.splits.length : 0;
   if (s.splits.length !== splitsBefore) problems.push(`saved splits: ${splitsBefore} before, ${s.splits.length} after`);
   if (s.body.length !== raw.body.length) problems.push(`Body log entries: ${raw.body.length} before, ${s.body.length} after`);
+  // 1.22: the food log, saved meals and ingredients come through whole.
+  const foodBefore = foodCount(raw.meta.foodLog);
+  if (foodCount(s.foodLog) !== foodBefore) problems.push(`food entries: ${foodBefore} before, ${foodCount(s.foodLog)} after`);
+  for (const [k, label] of [['meals', 'saved meals'], ['foodIngredients', 'saved ingredients']]) {
+    const before = Array.isArray(raw.meta[k]) ? raw.meta[k].length : 0;
+    if ((s[k]?.length ?? 0) !== before) problems.push(`${label}: ${before} before, ${s[k]?.length ?? 0} after`);
+  }
   // Templates: nothing a template had may go missing (a migration may add, e.g. Treadmill).
   const lost = Object.entries(plan.check?.templatesBefore ?? {}).reduce((n, [id, list]) => {
     const after = new Set((s.templates[id] ?? []).map((it) => it.name.toLowerCase()));
@@ -144,6 +160,7 @@ export function snapshotToBackup(snap) {
     settings: meta.settings ?? {}, schedule: meta.schedule ?? null, templates: meta.templates ?? null,
     skipReasons: meta.skipReasons ?? {}, muscles: meta.muscles ?? {}, profile: meta.profile ?? null,
     sessionTypes: meta.sessionTypes ?? null, nutrition: meta.nutrition ?? null, intake: meta.intake ?? {}, splits: meta.splits ?? [],
+    foodLog: meta.foodLog ?? {}, meals: meta.meals ?? [], foodIngredients: meta.foodIngredients ?? [], // 1.22
     exercises: v >= 5 ? snap.data.exercises : undefined,
     customExercises: v < 5 ? (snap.data.exercises ?? []).map((r) => r.name) : undefined,
     body: snap.data.body ?? [],

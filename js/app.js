@@ -18,6 +18,8 @@ import { renderTimer } from './views/timer.js';
 import { renderOnboarding } from './views/onboarding.js';
 import { renderProfile } from './views/profile.js';
 import { renderNutrition } from './views/nutrition.js';
+import { renderFoodSettings } from './views/food.js';
+import { renderFood } from './views/foodday.js';
 import { initTimer, configureTimer } from './timer.js';
 import { applyAppearance, watchSystemTheme, savedAppearance } from './theme.js';
 
@@ -71,6 +73,8 @@ async function route() {
   else if (name === 'welcome') cleanup = renderOnboarding(main, args[0]);
   else if (name === 'settings' && args[0] === 'profile') cleanup = renderProfile(main);
   else if (name === 'settings' && args[0] === 'nutrition') cleanup = renderNutrition(main);
+  else if (name === 'settings' && args[0] === 'food') cleanup = renderFoodSettings(main); // 1.22
+  else if (name === 'food') cleanup = renderFood(main, args[0]); // 1.22
   else if (name === 'settings') cleanup = renderSettings(main, args[0]);
   else if (name === 'plan' && args[0] === 'program') cleanup = renderProgram(main, args[1], args[2]);
   else if (name === 'plan') cleanup = renderPlanner(main);

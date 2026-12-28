@@ -18,6 +18,7 @@ import { openExercisePicker } from './picker.js';
 import { renderBodySection } from './body.js';
 import { renderConsistency } from './consistency.js';
 import { renderBodyMap } from './bodymap.js';
+import { renderFoodWeek } from './foodweek.js';
 
 const RANGES = [
   { id: '3m', label: '3M', days: 91 },
@@ -38,14 +39,15 @@ export function renderProgress(root, arg, arg2) {
   const today = todayISO();
   const list = store.allSessions();
   const usage = [...exerciseUsage(list, today).values()].sort((a, b) => (a.lastDate < b.lastDate ? 1 : -1));
-  const seg = { '~records': 'records', '~body': 'body', '~map': 'map', '~consistency': 'consistency' }[arg] ?? 'charts';
+  const seg = { '~records': 'records', '~body': 'body', '~map': 'map', '~consistency': 'consistency', '~food': 'food' }[arg] ?? 'charts';
   const link = (id, href, label) => h('a', { class: 'seg-btn', href, 'aria-current': seg === id ? 'page' : null }, label);
   const view = h('div', { class: 'view progress-view' },
     h('header', { class: 'topbar' }, h('h1', { tabindex: '-1' }, 'Progress')),
     h('nav', { class: 'seg seg-wide seg-scroll', 'aria-label': 'Progress views' },
       link('charts', '#/progress', 'Charts'), link('records', '#/progress/~records', 'Records'),
       link('map', '#/progress/~map', 'Body map'), link('body', '#/progress/~body', 'Body'),
-      link('consistency', '#/progress/~consistency', 'Consistency')));
+      link('consistency', '#/progress/~consistency', 'Consistency'),
+      store.foodOn() ? link('food', '#/progress/~food', 'Food') : null)); // 1.22: only with the food log on
   root.append(view);
   // Five segments don't fit a 320 px phone: the bar scrolls sideways, keeping the current one in view.
   // An edge fades out wherever more tabs sit past it, so a cut-off tab reads as "scroll for more".
@@ -66,6 +68,7 @@ export function renderProgress(root, arg, arg2) {
   if (seg === 'body') return renderBodySection(view, arg2);
   if (seg === 'consistency') { renderConsistency(view); return undefined; }
   if (seg === 'map') return renderBodyMap(view, arg2);
+  if (seg === 'food') return renderFoodWeek(view);
   if (arg === '~cardio') { renderCardio(view, list, arg2, today); return undefined; }
   const cardioCard = cardioLinks(list);
   if (!usage.length && !(seg === 'charts' && arg)) {

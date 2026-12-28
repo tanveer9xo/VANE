@@ -12,8 +12,9 @@ import { normalizeCardio, migrateTreadmillMinutes, isCardioItem, normalizeCardio
 import { normalizeWarmup } from './warmup.js';
 import { normalizePrograms, normalizeProgramMark } from './programdata.js';
 import { itemExtras, withSlots, exerciseExtras } from './slotdata.js';
+import { DEFAULT_FOOD, normalizeFoodSettings, normalizeFoodLog, normalizeMeals, normalizeIngredients } from './food.js';
 
-export const APP_VERSION = '1.21.1'; // keep in sync with VERSION in sw.js (a test checks this)
+export const APP_VERSION = '1.22.0'; // keep in sync with VERSION in sw.js (a test checks this)
 export const SCHEMA_VERSION = 12;
 
 // Session types are data since v7 (js/types.js): ids are stable, names and colours are editable.
@@ -60,6 +61,7 @@ export const DEFAULT_SETTINGS = {
   muscleTarget: 10, // weekly sets per muscle group (body map), unless muscleTargets has its own number
   muscleTargets: {}, // { 'Chest': 12, … } per-group weekly targets
   measureSites: [...DEFAULT_TRACKED], // body measurement sites shown on the Body tab (measure.js GROUPS)
+  food: { ...DEFAULT_FOOD }, // 1.22: the food log (food.js): off unless switched on, with optional target overrides
   programs: {}, // 1.20: { deadlift: { e1rm: kg, drop, week, savedOn } } per lift, plus the follow fields (1.20.1, follow.js); empty = never opened
 };
 
@@ -715,6 +717,7 @@ export function pickSettings(raw) {
   }
   if (Array.isArray(raw?.measureSites)) out.measureSites = normalizeTracked(raw.measureSites);
   if (raw?.programs && typeof raw.programs === 'object') out.programs = normalizePrograms(raw.programs);
+  if (raw?.food && typeof raw.food === 'object') out.food = normalizeFoodSettings(raw.food); // 1.22
   if (raw?.weeklyMin === null) out.weeklyMin = null;
   else if (intIn(raw?.weeklyMin, 1, 14) != null) out.weeklyMin = intIn(raw.weeklyMin, 1, 14);
   return out;
@@ -775,6 +778,10 @@ function readBackup(data, today, sessionTypes) {
     nutrition: normalizeNutrition(data.nutrition),
     intake: normalizeIntake(data.intake),
     splits: normalizeSplits(data.splits),
+    // 1.22, optional: the food log, saved meals and saved ingredients (food.js); absent in older files
+    foodLog: normalizeFoodLog(data.foodLog),
+    meals: normalizeMeals(data.meals),
+    foodIngredients: normalizeIngredients(data.foodIngredients),
     skipped,
   };
 }

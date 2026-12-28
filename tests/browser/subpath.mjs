@@ -110,6 +110,16 @@ check(!!(await ev(`document.querySelector('.cal-grid .cal-day')`)), 'offline: th
 await ev(`location.hash = '#/plan'; true`);
 await sleep(500);
 check((await ev(`document.querySelector('main h1')?.textContent`)) === 'Planner', 'offline: deep links work (#/plan)');
+// 1.22: the food log's screens, offline and under /VANE/ (its files are in the precache list like every other).
+await ev(`import('./js/store.js').then(async (m) => { await m.saveFoodSettings({ enabled: true }); location.hash = '#/food/2026-11-20'; return true; })`);
+await sleep(600);
+check((await ev(`document.querySelector('main h1')?.textContent`)) === 'Food' && !!(await ev(`document.querySelector('#food-add')`)), 'offline: the Food screen opens (#/food/…)');
+await ev(`location.hash = '#/progress/~food'; true`);
+await sleep(600);
+check(!!(await ev(`document.querySelector('#food-week')`)), 'offline: Progress → Food opens');
+await ev(`location.hash = '#/settings/food'; true`);
+await sleep(500);
+check((await ev(`document.querySelector('main h1')?.textContent`)) === 'Food log', 'offline: Settings → Food log opens');
 check(errors.length === 0, `no script errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
 
 console.log(`\n${failures ? `${failures} FAILED` : 'ALL PASSED'}  (served at ${BASE})`);

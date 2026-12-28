@@ -5,12 +5,13 @@
 //   #/  #/cal/YYYY-MM  #/day/YYYY-MM-DD  #/plan  #/plan/program/<lift>[/YYYY-MM-DD] (1.20)  #/timer
 //   #/progress  #/progress/<exercise>  #/progress/~records|~map|~consistency  #/progress/~body[/YYYY-MM-DD]
 //   #/progress/~cardio/<activity>
-//   #/settings[/profile|nutrition|backup|targets]  #/welcome/1…5  #/body[/YYYY-MM-DD] (old link)
+//   #/settings[/profile|nutrition|backup|targets|food]  #/welcome/1…5  #/body[/YYYY-MM-DD] (old link)
+//   #/food[/YYYY-MM-DD] (1.22: the Food screen)  #/progress/~food (1.22: its weekly view)
 import { isValidISODate, parseMonthKey } from './dates.js';
 
 export const MAX_HASH = 300;
-const SETTINGS = ['profile', 'nutrition', 'backup', 'targets'];
-const SEGMENTS = ['~records', '~map', '~consistency', '~body'];
+const SETTINGS = ['profile', 'nutrition', 'backup', 'targets', 'food'];
+const SEGMENTS = ['~records', '~map', '~consistency', '~body', '~food'];
 const HOME = Object.freeze({ name: 'cal', args: [] });
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]/;
@@ -36,6 +37,7 @@ export function parseRoute(hash) {
     case 'cal': return !args.length ? ok('cal') : args.length === 1 && parseMonthKey(args[0]) ? ok('cal', args) : bad;
     case 'day': return args.length === 1 && date(args[0]) ? ok('day', args) : bad;
     case 'timer': return args.length ? bad : ok(name);
+    case 'food': return !args.length || (args.length === 1 && date(args[0])) ? ok('food', args) : bad; // 1.22
     case 'plan': {
       if (!args.length) return ok('plan');
       // A program (programs.js): a known lift id is checked by the screen; the shape is checked here.

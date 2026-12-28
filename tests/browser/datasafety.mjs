@@ -103,6 +103,10 @@ const V10 = {
     ],
     splits: [{ id: 's-1', name: 'My week', days: { sun: 'Break', mon: 'Push', tue: 't-arms', wed: 'Legs', thu: 'Break', fri: 'Push', sat: 'Break' }, types: [{ id: 'Push', name: 'Push', short: 'Push', color: 'red', kind: 'lift' }], templates: { Push: [] }, createdAt: 1, updatedAt: 1 }],
     nutrition: { enabled: false }, intake: {}, lastExportAt: 1763290000000,
+    // 1.22: food data a later update must carry through untouched (and keep in its snapshot)
+    foodLog: { '2026-11-16': [{ id: 'e-1', name: 'Oats', kcal: 150, kcalCalc: false, protein: 5, carbs: 27, fat: 3, servings: 1, at: 1 }, { id: 'e-2', name: 'Egg breakfast', kcal: 474, kcalCalc: false, protein: 25, carbs: null, fat: null, servings: 1, at: 2, mealId: 'm-1', ingredients: [{ name: 'Egg', qty: 3, unit: 'egg', kcal: 234, protein: 18, carbs: null, fat: null }] }] },
+    meals: [{ id: 'm-1', title: 'Egg breakfast', ingredients: [{ name: 'Egg', qty: 3, unit: 'egg', kcal: 234, protein: 18, carbs: null, fat: null }], kcal: 0, protein: null, carbs: null, fat: null, uses: 2, lastUsed: 2, createdAt: 1 }],
+    foodIngredients: [{ id: 'i-1', name: 'Egg', unit: 'egg', kcal: 78, protein: 6, carbs: null, fat: null, createdAt: 1 }],
   },
 };
 
@@ -145,6 +149,8 @@ check(J(after.meta.splits.map((sp) => [sp.id, sp.name, sp.days, sp.types])) === 
   && after.meta.splits.every((sp) => J(sp.templates.Push?.at(-1)) === J(tread)),
   'saved splits kept, with Treadmill in their templates');
 check(!('defaultCardioMinutes' in after.meta.settings), 'the old setting is gone from storage');
+check(J([after.meta.foodLog, after.meta.meals, after.meta.foodIngredients]) === J([V10.meta.foodLog, V10.meta.meals, V10.meta.foodIngredients]), 'food entries, saved meals and ingredients: exactly as they were');
+check(await ev(`import('./js/store.js').then((m) => m.entriesOn('2026-11-16').length === 2 && m.state.meals.length === 1 && m.state.foodIngredients.length === 1)`), '…and the app reads them');
 check(after.sessions[0].exercises.some((e) => e.kind === 'cardio' && e.name === 'Treadmill' && e.cardio.minutes === 20 && e.cardio.done), 'old treadmill minutes became a Treadmill entry');
 
 // ---- 2. A migration whose check fails: rolled back, explained, exportable ----
@@ -166,6 +172,8 @@ const files = readdirSync(DOWNLOADS).filter((f) => f.endsWith('.json'));
 const exported = files.length ? JSON.parse(readFileSync(join(DOWNLOADS, files[0]), 'utf8')) : null;
 check(exported?.sessions?.length === 5 && exported.schemaVersion === 10 && /Snapshot taken before/.test(exported.note), `Export downloads the snapshot as a backup (${files[0] ?? 'nothing downloaded'})`);
 check((await ev(`import('./js/model.js').then((m) => { try { return m.migrateBackup(${J(exported)}).sessions.length; } catch (e) { return e.message; } })`)) === 4, 'that file imports (the unreadable record is skipped and reported on import)');
+check(J([exported?.foodLog, exported?.meals, exported?.foodIngredients]) === J([V10.meta.foodLog, V10.meta.meals, V10.meta.foodIngredients]), 'the snapshot backup carries the food log, meals and ingredients');
+check((await ev(`import('./js/model.js').then((m) => { const b = m.migrateBackup(${J(exported)}); return b.foodLog['2026-11-16'].length + b.meals.length + b.foodIngredients.length; })`)) === 4, 'and importing it brings them back');
 check((await snapshots()).length === 2, 'two snapshots now (each attempt is kept, at most 2)');
 
 // ---- 3. Data from a newer version: don't touch it ----

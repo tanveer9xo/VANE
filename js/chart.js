@@ -282,3 +282,52 @@ export function weekBars(weeks, { label = 'Planned and done sessions per week', 
       h('td', { class: 'n num' }, String(w.planned)), h('td', { class: 'n num' }, String(w.done)), h('td', { class: 'n num' }, String(w.extra ?? 0))))));
   return withTable(fig, table, label);
 }
+
+/**
+ * 1.22: daily bars with a target line (Progress → Food). points: [{ date, value | null }] oldest first (null = not
+ * logged: no bar, said so in the table). Inline SVG, theme colours from CSS, a "View as table" twin.
+ */
+export function dayBars(points, { label = 'Chart', format = String, valueName = 'Value', target = null, targetName = 'Target', height = 160, dateLabel = formatShort } = {}) {
+  const holder = h('div', { class: 'chart-svg', role: 'img', 'aria-label': `${label}. The table has every value.` });
+  const legend = target != null ? h('ul', { class: 'legend' },
+    h('li', {}, h('span', { class: 'key-box fill', 'aria-hidden': 'true' }), valueName),
+    h('li', {}, h('span', { class: 'key-line dash', 'aria-hidden': 'true' }), `${targetName} ${format(target)}`)) : null;
+  const fig = h('figure', { class: 'chart day-bars' }, legend, h('div', { class: 'chart-stage' }, holder));
+  function draw() {
+    const W = Math.max(260, Math.round(holder.clientWidth || 320));
+    const H = height;
+    const pad = { l: 36, r: 8, t: 10, b: 22 };
+    const iw = W - pad.l - pad.r;
+    const ih = H - pad.t - pad.b;
+    const top = Math.max(1, target ?? 0, ...points.map((p) => p.value ?? 0)) * 1.08;
+    const y = (v) => pad.t + ih - (v / top) * ih;
+    const slot = iw / Math.max(1, points.length);
+    const bw = Math.max(2, Math.min(14, slot * 0.7));
+    const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, 'aria-hidden': 'true' });
+    const step = niceStep(top / 3);
+    for (let v = 0; v <= top; v += step) {
+      svg.append(s('line', { x1: pad.l, x2: W - pad.r, y1: y(v), y2: y(v), class: 'grid' }));
+      const t = s('text', { x: pad.l - 6, y: y(v) + 4, class: 'tick', 'text-anchor': 'end' });
+      t.textContent = v >= 1000 ? `${Math.round(v / 100) / 10}k` : String(Math.round(v));
+      svg.append(t);
+    }
+    points.forEach((p, i) => {
+      if (p.value == null) return;
+      svg.append(s('rect', { x: pad.l + slot * i + (slot - bw) / 2, y: y(p.value), width: bw, height: Math.max(0, ih - (y(p.value) - pad.t)), rx: 2, class: 'bar-done' }));
+    });
+    if (target != null) svg.append(s('line', { x1: pad.l, x2: W - pad.r, y1: y(target), y2: y(target), class: 'target-line' }));
+    [0, points.length - 1].filter((v, i, a) => a.indexOf(v) === i && points[v]).forEach((i, n) => {
+      const t = s('text', { x: pad.l + slot * i + slot / 2, y: H - 6, class: 'tick', 'text-anchor': points.length === 1 ? 'middle' : n === 0 ? 'start' : 'end' });
+      t.textContent = formatShort(points[i].date);
+      svg.append(t);
+    });
+    holder.replaceChildren(svg);
+  }
+  new ResizeObserver(() => draw()).observe(holder);
+  requestAnimationFrame(draw);
+  const table = h('table', { class: 'data-table' },
+    h('caption', { class: 'sr-only' }, label),
+    h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Date'), h('th', { scope: 'col', class: 'n' }, valueName))),
+    h('tbody', {}, [...points].reverse().map((p) => h('tr', {}, h('th', { scope: 'row' }, dateLabel(p.date)), h('td', { class: 'n num' }, p.value == null ? 'Not logged' : format(p.value))))));
+  return withTable(fig, table, label);
+}

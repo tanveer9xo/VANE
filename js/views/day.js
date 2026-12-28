@@ -24,6 +24,7 @@ import {
 } from '../plan.js';
 import { suggest, setTargets, estimateTargets, targetHit } from '../progression.js';
 import { pickSource, volumeVsComparable } from '../slots.js';
+import { foodDayCard } from './food.js';
 import { startRest, stopRest, getRest, formatClock, formatElapsed, buzz } from '../timer.js';
 import { setKeepAwake, wakeLockSupported } from '../wakelock.js';
 import { todayISO, addDays, formatDayTitle, formatShort, monthOf, monthKey, relativeDay, isValidISODate } from '../dates.js';
@@ -108,7 +109,7 @@ export function renderDay(root, date) {
     // The whole screen takes the session colour: header, progress, buttons, done tint, rest bar.
     view.className = `view day-view t-${heroSlug() ?? 'none'}`;
     const top = hero();
-    view.replaceChildren(top, miniBar(), body, live);
+    view.replaceChildren(top, miniBar(), foodDayCard(date) ?? '', body, live); // 1.22: the Food card, when the food log is on
     heroObserver?.disconnect();
     heroObserver = new IntersectionObserver(([e]) => view.querySelector('.day-mini')?.classList.toggle('show', !e.isIntersecting && !!session && session.type !== BREAK), { threshold: 0 });
     heroObserver.observe(top.querySelector('.hero-row') ?? top);

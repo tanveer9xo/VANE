@@ -20,9 +20,13 @@ import { setUnits, setLengthUnits, units } from './units.js';
 import { mechanicOf, isMechanic } from './rest.js';
 import { countsBoth, isDumbbellRecord } from './dumbbell.js';
 import { setVolumeFactor } from './stats.js';
+import {
+  DEFAULT_FOOD, normalizeFoodSettings, normalizeFoodLog, normalizeMeals, normalizeIngredients, normalizeEntry, normalizeMeal,
+  normalizeIngredient, foodTargets, markUsed, copyEntries, FOOD_LIMITS,
+} from './food.js';
 import { liftById } from './programs.js';
 import { syncProgram, patchSession, startFollowing, stopFollowing } from './follow.js';
-import { DEFAULT_NUTRITION, normalizeNutrition, normalizeIntake } from './nutrition.js';
+import { DEFAULT_NUTRITION, normalizeNutrition, normalizeIntake, targets as nutritionTargets, isMinor } from './nutrition.js';
 import {
   storedSchema, hasData, makeSnapshot, migrateStored, verifyMigration, MigrationError, SNAPSHOTS_KEPT, snapshotToBackup,
 } from './migrate.js';
@@ -51,6 +55,9 @@ export const state = {
   types: defaultTypes(), // session types (schema v7) — see types.js
   nutrition: { ...DEFAULT_NUTRITION }, // optional targets, off by default (schema v9) — see nutrition.js
   intake: {}, // { date: { kcal, protein } } manual daily totals
+  foodLog: {}, // 1.22: { date: [entry] } (food.js)
+  meals: [], // 1.22: saved meals
+  foodIngredients: [], // 1.22: saved ingredients
   splits: [], // saved splits (schema v10) — see splits.js
   lastExportAt: null,
 };
@@ -102,6 +109,9 @@ export async function init() {
   state.splits = p.splits;
   state.nutrition = p.nutrition;
   state.intake = p.intake;
+  state.foodLog = p.foodLog ?? {};
+  state.meals = p.meals ?? [];
+  state.foodIngredients = p.foodIngredients ?? [];
   state.skipReasons = p.skipReasons;
   p.body.forEach((e) => state.body.set(e.date, e));
   p.sessions.forEach((x) => state.sessions.set(x.date, x));
@@ -558,6 +568,119 @@ export async function saveIntake(date, { kcal = null, protein = null }) {
   await db.setMeta('intake', state.intake);
 }
 
+// ---- food log (1.22, food.js): optional, off until switched on in Settings → Food log ----
+export const foodSettings = () => normalizeFoodSettings(state.settings.food ?? DEFAULT_FOOD);
+export const foodOn = () => foodSettings().enabled;
+export async function saveFoodSettings(patch) {
+  await saveSettings({ food: normalizeFoodSettings({ ...foodSettings(), ...patch }) });
+  return foodSettings();
+}
+/** The app's own estimate (Settings → Nutrition, when it's on and set up), for the food targets; null otherwise. */
+export function nutritionEstimate() {
+  const n = state.nutrition;
+  if (!n.enabled) return null;
+  return nutritionTargets(n, { goal: state.profile.goal, heightCm: state.profile.heightCm, thisYear: new Date(`${todayISO()}T12:00:00`).getFullYear() });
+}
+/** The food targets: your overrides, else the estimate; none for under-18s (nutrition.js keeps estimates to adults). */
+export function foodTargetsNow() {
+  const minor = isMinor(state.nutrition.birthYear, new Date(`${todayISO()}T12:00:00`).getFullYear());
+  return minor ? foodTargets({ proteinOnly: foodSettings().proteinOnly }, null) : foodTargets(foodSettings(), nutritionEstimate());
+}
+export const entriesOn = (date) => state.foodLog[date] ?? [];
+
+async function saveFoodLog() { await db.setMeta('foodLog', state.foodLog); }
+/** Replace a day's entries (an empty list removes the day). */
+export async function setDayEntries(date, list) {
+  const clean = (list ?? []).map(normalizeEntry).filter(Boolean).slice(0, FOOD_LIMITS.entriesPerDay);
+  const next = { ...state.foodLog };
+  if (clean.length) next[date] = clean; else delete next[date];
+  state.foodLog = next;
+  await saveFoodLog();
+  return clean;
+}
+export async function addEntry(date, entry) {
+  if (entriesOn(date).length >= FOOD_LIMITS.entriesPerDay) throw new Error(`A day holds up to ${FOOD_LIMITS.entriesPerDay} entries.`);
+  return setDayEntries(date, [...entriesOn(date), entry]);
+}
+export const updateEntry = (date, entry) => setDayEntries(date, entriesOn(date).map((e) => (e.id === entry.id ? entry : e)));
+/** Remove an entry; → { entry, index } to put it back (Undo). */
+export async function deleteEntry(date, id) {
+  const list = entriesOn(date);
+  const index = list.findIndex((e) => e.id === id);
+  if (index < 0) return null;
+  const entry = list[index];
+  await setDayEntries(date, list.filter((e) => e.id !== id));
+  return { entry, index };
+}
+export async function restoreEntry(date, { entry, index }) {
+  const list = [...entriesOn(date)];
+  if (list.some((e) => e.id === entry.id)) return;
+  list.splice(Math.min(index, list.length), 0, entry);
+  await setDayEntries(date, list);
+}
+/** Copy one day's entries onto another (added after what's there). → the copies */
+export async function copyDay(from, to) {
+  const copies = copyEntries(entriesOn(from));
+  if (!copies.length) return [];
+  if (entriesOn(to).length + copies.length > FOOD_LIMITS.entriesPerDay) throw new Error(`A day holds up to ${FOOD_LIMITS.entriesPerDay} entries.`);
+  await setDayEntries(to, [...entriesOn(to), ...copies]);
+  return copies;
+}
+
+export async function saveMeal(meal) {
+  const m = normalizeMeal(meal);
+  if (!m) throw new Error('Give the meal a title.');
+  const has = state.meals.some((x) => x.id === m.id);
+  if (!has && state.meals.length >= FOOD_LIMITS.meals) throw new Error(`You can save up to ${FOOD_LIMITS.meals} meals.`);
+  state.meals = has ? state.meals.map((x) => (x.id === m.id ? m : x)) : [...state.meals, m];
+  await db.setMeta('meals', state.meals);
+  return m;
+}
+/** Deleting a saved meal never touches logged entries (they keep their own copy). → the meal and its place (Undo) */
+export async function deleteMeal(id) {
+  const index = state.meals.findIndex((m) => m.id === id);
+  if (index < 0) return null;
+  const meal = state.meals[index];
+  state.meals = state.meals.filter((m) => m.id !== id);
+  await db.setMeta('meals', state.meals);
+  return { meal, index };
+}
+export async function restoreMeal({ meal, index }) {
+  if (state.meals.some((m) => m.id === meal.id)) return;
+  const list = [...state.meals];
+  list.splice(Math.min(index, list.length), 0, meal);
+  state.meals = list;
+  await db.setMeta('meals', state.meals);
+}
+export async function markMealUsed(id) {
+  const m = state.meals.find((x) => x.id === id);
+  if (m) await saveMeal(markUsed(m));
+}
+export async function saveIngredient(ing) {
+  const i = normalizeIngredient(ing);
+  if (!i) throw new Error('Give the ingredient a name.');
+  const has = state.foodIngredients.some((x) => x.id === i.id);
+  if (!has && state.foodIngredients.length >= FOOD_LIMITS.savedIngredients) throw new Error(`You can save up to ${FOOD_LIMITS.savedIngredients} ingredients.`);
+  state.foodIngredients = has ? state.foodIngredients.map((x) => (x.id === i.id ? i : x)) : [...state.foodIngredients, i];
+  await db.setMeta('foodIngredients', state.foodIngredients);
+  return i;
+}
+export async function deleteIngredient(id) {
+  const index = state.foodIngredients.findIndex((x) => x.id === id);
+  if (index < 0) return null;
+  const ingredient = state.foodIngredients[index];
+  state.foodIngredients = state.foodIngredients.filter((x) => x.id !== id);
+  await db.setMeta('foodIngredients', state.foodIngredients);
+  return { ingredient, index };
+}
+export async function restoreIngredient({ ingredient, index }) {
+  if (state.foodIngredients.some((x) => x.id === ingredient.id)) return;
+  const list = [...state.foodIngredients];
+  list.splice(Math.min(index, list.length), 0, ingredient);
+  state.foodIngredients = list;
+  await db.setMeta('foodIngredients', state.foodIngredients);
+}
+
 // ---- body log ----
 export const bodyEntries = () => [...state.body.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
 
@@ -617,6 +740,9 @@ export function exportPayload() {
     sessionTypes: state.types, // schema v7: ids are what sessions, plan and templates refer to
     nutrition: state.nutrition, // schema v9 (off unless you switched it on)
     intake: state.intake,
+    foodLog: state.foodLog, // 1.22 (food.js)
+    meals: state.meals,
+    foodIngredients: state.foodIngredients,
     splits: state.splits, // schema v10
     settings: state.settings,
     schedule: state.schedule,
@@ -691,6 +817,25 @@ export async function importData(parsed, mode) {
   }
   await db.setMeta('nutrition', state.nutrition);
   await db.setMeta('intake', state.intake);
+  // Food (1.22): "Replace all" takes the file's; merging adds the file's entries (by id, day by day), meals and
+  // ingredients it doesn't already have (yours win on a clash).
+  if (mode === 'replace') {
+    state.foodLog = parsed.foodLog ?? {};
+    state.meals = parsed.meals ?? [];
+    state.foodIngredients = parsed.foodIngredients ?? [];
+  } else {
+    const log = { ...state.foodLog };
+    for (const [date, list] of Object.entries(parsed.foodLog ?? {})) {
+      const mine = log[date] ?? [];
+      log[date] = [...mine, ...list.filter((e) => !mine.some((m) => m.id === e.id))].slice(0, FOOD_LIMITS.entriesPerDay);
+    }
+    state.foodLog = normalizeFoodLog(log);
+    state.meals = normalizeMeals([...state.meals, ...(parsed.meals ?? []).filter((m) => !state.meals.some((x) => x.id === m.id))]);
+    state.foodIngredients = normalizeIngredients([...state.foodIngredients, ...(parsed.foodIngredients ?? []).filter((i) => !state.foodIngredients.some((x) => x.id === i.id))]);
+  }
+  await db.setMeta('foodLog', state.foodLog);
+  await db.setMeta('meals', state.meals);
+  await db.setMeta('foodIngredients', state.foodIngredients);
   // Profile: "Replace all" takes the file's answers when it has them; this phone keeps its own first-run state.
   if (mode === 'replace' && parsed.profile) {
     state.profile = normalizeProfile({ ...parsed.profile, onboarding: state.profile.onboarding, setupCardDismissed: state.profile.setupCardDismissed });
@@ -724,6 +869,9 @@ export async function eraseAll() {
   setTypes(state.types);
   state.nutrition = { ...DEFAULT_NUTRITION };
   state.intake = {};
+  state.foodLog = {};
+  state.meals = [];
+  state.foodIngredients = [];
   state.splits = [];
   setUnits('kg');
   setLengthUnits(null);
