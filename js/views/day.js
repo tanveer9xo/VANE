@@ -24,7 +24,7 @@ import {
 } from '../plan.js';
 import { suggest, setTargets, estimateTargets, targetHit } from '../progression.js';
 import { pickSource, volumeVsComparable } from '../slots.js';
-import { foodDayCard } from './food.js';
+import { foodDayCard } from './foodcard.js';
 import { startRest, stopRest, getRest, formatClock, formatElapsed, buzz } from '../timer.js';
 import { setKeepAwake, wakeLockSupported } from '../wakelock.js';
 import { todayISO, addDays, formatDayTitle, formatShort, monthOf, monthKey, relativeDay, isValidISODate } from '../dates.js';

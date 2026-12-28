@@ -22,6 +22,14 @@ export const SESSION_COLORS = {
   neutral: { base: '#6B7090', block: '#6B7090', tintL: '#EAEBEF', tintD: '#2E3353' },
   break: { base: '#8A8FA8', block: '#6D7185', tintL: '#EFEFF3', tintD: '#363B59' },
 };
+// 1.23: the Food accent, its own hue (a leaf green, well clear of Gold and Green), so the food log never reads as a
+// workout day. Same roles as a session colour: base for marks and rings on cards, block for the header band with white
+// text, tint for soft fills. The unit tests check contrast and that it stays apart from all 8 session colours.
+// css/styles.css carries these as --food, --food-block, --food-tint (a test checks they match).
+export const FOOD_COLORS = {
+  light: { base: '#1E7A00', block: '#1A6E00', tint: '#EAF3E1' },
+  dark: { base: '#7ED23A', block: '#1A6E00', tint: '#243816' },
+};
 /** The 8 assignable colours, in order (same as PALETTE_KEYS in types.js). */
 export const PALETTE = ['red', 'blue', 'gold', 'green', 'violet', 'orange', 'cyan', 'pink'].map((k) => SESSION_COLORS[k].base);
 // Class names before v7 (a rest timer saved by 1.8 may still carry one).

@@ -1,14 +1,20 @@
-// The Food screen (1.22): #/food/YYYY-MM-DD. Totals against targets, the day's entries (expand, edit, delete with Undo,
-// copy), quick add, and saved meals and ingredients with search. Any past or future date.
-import { h, icon, toast, sheet, confirmDialog } from '../ui.js';
+// The Food screen (1.22, redesigned in 1.23): #/food/YYYY-MM-DD. Top to bottom: a header band in the Food colour (the
+// date, "1,840 kcal left" with a ring and "Target 2,150, edit", protein against its labelled range), this week's strip,
+// quick add (kcal + protein + Add), Frequent chips, the day's entries by section (each with its own +), and copying a day
+// when there is something to copy. Adding goes through the picker (foodpicker.js).
+import { h, icon, toast, sheet, fill } from '../ui.js';
 import * as store from '../store.js';
 import {
-  dayTotals, entryTotals, quickEntry, mealEntry, mealFromEntry, mealTotals, searchFood, duplicateMeal, lineText, lineFromIngredient,
-  normalizeEntry, normalizeMeal,
+  dayTotals, entryTotals, lineText, normalizeEntry, groupBySection, sectionOf, sectionAt, SECTIONS, SECTION_LABELS, kcalLeft, proteinLeft,
+  weekStrip, weekCaption, frequentItems, readQuickAdd, FOOD_LIMITS, ingredientFromLine, lineFromIngredient, qtyText,
 } from '../food.js';
-import { totalsCard, totalsText, dayLabel, one, po } from './food.js';
-import { quickAddSheet, mealSheet, ingredientSheet, amountSheet, dateSheet, perUnitText } from './foodsheets.js';
-import { todayISO, addDays, isValidISODate, formatDayTitle } from '../dates.js';
+import { totalsText, dayLabel, int, one, po, ring } from './food.js';
+import { quickAddSheet, mealSheet, dateSheet, targetSheet, qtySheet } from './foodsheets.js';
+import { openPicker } from './foodpicker.js';
+import { chipList, loggedToast } from './foodcard.js';
+import { todayISO, addDays, isValidISODate, formatDayTitle, formatShort, parseISODate } from '../dates.js';
+
+const weekday = (d) => parseISODate(d).toLocaleDateString(undefined, { weekday: 'short' });
 
 export function renderFood(root, dateArg) {
   const date = isValidISODate(dateArg) ? dateArg : todayISO();
@@ -20,72 +26,256 @@ export function renderFood(root, dateArg) {
     return undefined;
   }
   const open = new Set(); // expanded entries
-  let query = '';
-  let tab = 'meals';
   const go = (d) => location.replace(`#/food/${d}`);
+  // Slots, so the quick-add form (and the keyboard on it) survives every redraw.
+  const slot = (id) => h('div', { class: 'food-slot', id });
+  const s = { band: slot('food-band-slot'), strip: slot('food-strip-slot'), freq: slot('food-freq-slot'), secs: slot('food-secs-slot'), copy: slot('food-copy-slot') };
+  const quick = quickCard();
+  view.append(
+    h('header', { class: 'topbar' },
+      h('a', { class: 'icon-btn', href: `#/day/${date}`, 'aria-label': 'Back to the day' }, icon('chevL')),
+      h('div', { class: 'topbar-title' }, h('h1', { tabindex: '-1' }, 'Food'))),
+    s.band, s.strip, quick.el, s.freq, s.secs, s.copy);
 
   function draw(focusSel = null) {
-    const keep = focusSel ?? (document.activeElement?.dataset?.fkey ? `[data-fkey="${CSS.escape(document.activeElement.dataset.fkey)}"]` : null);
-    view.replaceChildren(
-      h('header', { class: 'topbar' },
-        h('a', { class: 'icon-btn', href: `#/day/${date}`, 'aria-label': 'Back to the day' }, icon('chevL')),
-        h('div', { class: 'topbar-title' }, h('h1', { tabindex: '-1' }, 'Food'))),
-      h('nav', { class: 'food-datenav', 'aria-label': 'Day' },
-        h('button', { class: 'icon-btn', type: 'button', 'aria-label': `Previous day, ${formatDayTitle(addDays(date, -1))}`, dataset: { fkey: 'prev' }, onclick: () => go(addDays(date, -1)) }, icon('chevL')),
-        h('button', {
-          class: 'btn subtle food-date', type: 'button', id: 'food-date', dataset: { fkey: 'date' },
-          onclick: async () => { const d = await dateSheet({ title: 'Go to a day', value: date }); if (d) go(d); },
-        }, h('span', {}, dayLabel(date))),
-        h('button', { class: 'icon-btn', type: 'button', 'aria-label': `Next day, ${formatDayTitle(addDays(date, 1))}`, dataset: { fkey: 'next' }, onclick: () => go(addDays(date, 1)) }, icon('chevR'))),
-      totalsCard(date),
-      h('button', { class: 'btn primary block food-add', type: 'button', id: 'food-add', dataset: { fkey: 'add' }, onclick: quickAdd }, icon('plus'), 'Add'),
-      entriesCard(),
-      savedCard());
+    const keep = focusSel ?? (document.activeElement?.dataset?.fkey && !quick.el.contains(document.activeElement) ? `[data-fkey="${CSS.escape(document.activeElement.dataset.fkey)}"]` : null);
+    fill(s.band, band());
+    fill(s.strip, strip());
+    fill(s.freq, frequent());
+    fill(s.secs, sections());
+    fill(s.copy, copyActions() ?? '');
+    quick.paint();
     if (keep) view.querySelector(keep)?.focus({ preventScroll: true });
   }
+  const pick = async (section) => { await openPicker({ date, section }); draw(); };
 
-  // ---------- entries ----------
-  function entriesCard() {
-    const list = store.entriesOn(date);
-    return h('section', { class: 'card food-entries', 'aria-labelledby': 'food-ent-h' },
-      h('h2', { id: 'food-ent-h' }, date === todayISO() ? 'Today' : formatDayTitle(date)),
-      list.length
-        ? h('ul', { class: 'food-list', id: 'food-entries' }, list.map(entryRow))
-        : h('p', { class: 'muted', id: 'food-empty' }, 'Nothing logged yet.'),
-      h('div', { class: 'food-actions' },
-        h('button', { class: 'btn small soft', type: 'button', id: 'food-copy-y', dataset: { fkey: 'copy-y' }, disabled: !store.entriesOn(addDays(date, -1)).length, onclick: copyYesterday }, icon('copy'), 'Copy yesterday'),
-        h('button', { class: 'btn small soft', type: 'button', id: 'food-copy-to', dataset: { fkey: 'copy-to' }, disabled: !list.length, onclick: copyTo }, icon('calendar'), 'Copy this day to…')));
+  // ---------- a) the header band ----------
+  function band() {
+    const t = dayTotals(store.entriesOn(date));
+    const tg = store.foodTargetsNow();
+    const proteinOnly = po();
+    const left = kcalLeft(t.kcal, tg.kcal);
+    const pLeft = proteinLeft(t.protein, tg);
+    const editTarget = async () => { if (await targetSheet()) { draw('#food-target'); toast('Target saved'); } };
+    const targetLink = (text) => h('button', { class: 'food-band-link', type: 'button', id: 'food-target', dataset: { fkey: 'target' }, onclick: editTarget }, text);
+    const kcalTargetText = tg.kcal ? `Target ${int.format(tg.kcal)}, edit` : 'Set a calorie target';
+    const main = proteinOnly
+      ? h('div', { class: 'food-band-main' },
+        h('div', { class: 'food-band-text' },
+          h('p', { class: 'food-big num', id: 'food-left' }, tg.protein ? (pLeft > 0 ? `${one.format(pLeft)} g protein to go` : 'Protein target reached') : `${one.format(t.protein)} g protein`),
+          h('p', { class: 'food-band-line' }, targetLink(tg.protein ? `Target ${int.format(tg.protein.lo)} g, edit` : 'Set a protein target'))))
+      : h('div', { class: 'food-band-main' },
+        tg.kcal ? h('span', { class: 'food-band-ring' }, ring(t.kcal / tg.kcal, { size: 84, stroke: 9, cls: 'on-band', over: !!left?.over }),
+          h('span', { class: 'ring-num num', 'aria-hidden': 'true' }, int.format(t.kcal), h('small', {}, 'eaten'))) : null,
+        h('div', { class: 'food-band-text' },
+          h('p', { class: 'food-big num', id: 'food-left' }, left ? `${int.format(left.value)} kcal ${left.over ? 'over' : 'left'}` : `${int.format(t.kcal)} kcal eaten`),
+          left ? h('p', { class: 'sr-only' }, `${int.format(t.kcal)} kcal eaten`) : null,
+          h('p', { class: 'food-band-line' }, targetLink(kcalTargetText))));
+    return h('section', { class: 'food-band', id: 'food-band', 'aria-label': `Food on ${formatDayTitle(date)}` },
+      h('nav', { class: 'food-datenav', 'aria-label': 'Day' },
+        h('button', { class: 'icon-btn on-block', type: 'button', 'aria-label': `Previous day, ${formatDayTitle(addDays(date, -1))}`, dataset: { fkey: 'prev' }, onclick: () => go(addDays(date, -1)) }, icon('chevL')),
+        h('button', {
+          class: 'food-date', type: 'button', id: 'food-date', dataset: { fkey: 'date' },
+          onclick: async () => { const d = await dateSheet({ title: 'Go to a day', value: date }); if (d) go(d); },
+        }, h('span', {}, dayLabel(date))),
+        h('button', { class: 'icon-btn on-block', type: 'button', 'aria-label': `Next day, ${formatDayTitle(addDays(date, 1))}`, dataset: { fkey: 'next' }, onclick: () => go(addDays(date, 1)) }, icon('chevR'))),
+      main,
+      proteinBar(t.protein, tg),
+      t.carbs || t.fat ? h('p', { class: 'food-band-line num', id: 'food-macros' }, [t.carbs ? `Carbs ${one.format(t.carbs)} g` : null, t.fat ? `Fat ${one.format(t.fat)} g` : null].filter(Boolean).join(' · ')) : null,
+      tg.floorNote ? h('p', { class: 'food-band-note', id: 'food-floor' }, icon('info'), ' ', tg.floorNote) : null,
+      !tg.kcal && !tg.protein ? h('p', { class: 'food-band-note' }, 'No targets yet: set one above, or switch on Nutrition in Settings for an estimate.') : null);
+  }
+
+  /** Protein against its range: the bar runs past the high end; both ends are marked AND labelled with their numbers. */
+  function proteinBar(value, tg) {
+    if (!tg.protein) return h('p', { class: 'food-band-line num', id: 'food-protein' }, `Protein ${one.format(value)} g`);
+    const { lo, hi } = tg.protein;
+    const togo = Math.max(0, lo - value);
+    const head = `${one.format(value)} of ${int.format(lo)}${hi !== lo ? `–${int.format(hi)}` : ''} g${togo > 0 ? `, ${one.format(togo)} g to go` : ''}`;
+    const max = Math.max(hi * 1.15, value, 1);
+    const pct = (v) => Math.min(100, (v / max) * 100);
+    const close = hi !== lo && pct(hi) - pct(lo) < 14;
+    const marks = hi !== lo && !close
+      ? [['lo', lo, `${int.format(lo)}`], ['hi', hi, `${int.format(hi)}`]]
+      : [['lo', lo, hi !== lo ? `${int.format(lo)}–${int.format(hi)}` : `${int.format(lo)}`]];
+    return h('div', { class: 'food-protein', id: 'food-protein' },
+      h('div', { class: 'food-protein-head' }, h('span', {}, 'Protein'), h('span', { class: 'num', id: 'food-protein-text' }, head)),
+      h('div', {
+        class: 'food-track', role: 'progressbar', 'aria-label': 'Protein', 'aria-valuemin': '0', 'aria-valuemax': String(lo), 'aria-valuenow': String(Math.min(value, lo)),
+        'aria-valuetext': `${head}${hi !== lo ? `. Target range ${lo} to ${hi} g` : ''}`,
+      },
+      h('span', { class: `food-fill${value >= lo ? ' reached' : ''}`, style: `width:${pct(value)}%` }),
+      h('span', { class: 'food-mark', style: `left:${pct(lo)}%` }),
+      hi !== lo ? h('span', { class: 'food-mark', style: `left:${pct(hi)}%` }) : null),
+      h('div', { class: 'food-mark-labels', 'aria-hidden': 'true' }, marks.map(([k, v, label]) => {
+        const at = close && hi !== lo ? (pct(lo) + pct(hi)) / 2 : pct(v);
+        return h('span', { class: `food-mark-label${at > 88 ? ' end' : at < 12 ? ' start' : ''}`, dataset: { mark: k }, style: `left:${at}%` }, label);
+      })));
+  }
+
+  // ---------- b) this week ----------
+  function strip() {
+    const tg = store.foodTargetsNow();
+    const today = todayISO();
+    const proteinOnly = po();
+    const w = weekStrip(store.state.foodLog, date, { weekStartsOn: store.state.settings.weekStartsOn, today, target: proteinOnly ? null : tg.kcal });
+    const pmax = Math.max(tg.protein?.hi ?? 0, ...w.days.map((d) => d.protein ?? 0)) * 1.1 || 1;
+    return h('section', { class: 'card food-strip', id: 'food-strip', 'aria-labelledby': 'food-strip-h' },
+      h('div', { class: 'food-strip-head' },
+        h('h2', { id: 'food-strip-h' }, w.thisWeek ? 'This week' : `Week of ${formatShort(w.start, today)}`),
+        (proteinOnly ? tg.protein : tg.kcal) ? h('span', { class: 'food-strip-key' }, h('span', { class: 'key-line dash', 'aria-hidden': 'true' }), proteinOnly ? `Target ${int.format(tg.protein.lo)} g` : `Target ${int.format(tg.kcal)}`) : null),
+      h('div', { class: 'food-strip-cols', role: 'list' }, w.days.map((d) => {
+        const frac = proteinOnly ? (d.logged ? d.protein / pmax : null) : d.frac;
+        const v = proteinOnly ? (d.logged ? `${one.format(d.protein)} g protein` : null) : (d.logged ? `${int.format(d.kcal)} kcal, ${one.format(d.protein)} g protein` : null);
+        return h('div', { role: 'listitem', class: 'food-strip-item' }, h('button', {
+          type: 'button', class: `food-strip-day${d.isToday ? ' today' : ''}${d.selected ? ' selected' : ''}${d.logged ? '' : ' none'}`,
+          'aria-current': d.selected ? 'date' : null, dataset: { day: d.date, fkey: `strip-${d.date}` },
+          'aria-label': `${formatDayTitle(d.date)}${d.isToday ? ', today' : ''}: ${v ?? 'not logged'}`,
+          onclick: () => { if (d.date !== date) go(d.date); },
+        },
+        h('span', { class: 'food-strip-box', 'aria-hidden': 'true' },
+          !proteinOnly && w.targetFrac ? h('span', { class: 'food-strip-target', style: `bottom:${Math.min(100, w.targetFrac * 100)}%` }) : null,
+          proteinOnly && tg.protein ? h('span', { class: 'food-strip-target', style: `bottom:${Math.min(100, (tg.protein.lo / pmax) * 100)}%` }) : null,
+          frac != null ? h('span', { class: 'food-strip-bar', style: `height:${Math.max(4, Math.min(100, frac * 100))}%` }) : h('span', { class: 'food-strip-empty' })),
+        h('span', { class: 'food-strip-label', 'aria-hidden': 'true' }, weekday(d.date).slice(0, 3)),
+        h('span', { class: 'food-strip-num num', 'aria-hidden': 'true' }, d.logged ? (proteinOnly ? one.format(d.protein) : (d.kcal >= 1000 ? `${one.format(d.kcal / 1000)}k` : int.format(d.kcal))) : '–')));
+      })),
+      h('p', { class: 'fine num', id: 'food-strip-cap' }, weekCaption(w, { proteinOnly, int: (n) => int.format(n), one: (n) => one.format(n) })));
+  }
+
+  // ---------- c) quick add ----------
+  function quickCard() {
+    let section = null; // chosen under More; else from the time of day
+    const num = (id, placeholder, label) => h('input', { id, class: 'food-num', type: 'text', inputmode: 'decimal', autocomplete: 'off', enterkeyhint: 'done', placeholder, 'aria-label': label });
+    const kcal = num('fq-kcal', 'kcal', 'Calories, kcal');
+    const protein = num('fq-protein', 'g', 'Protein, g');
+    const carbs = num('fq-carbs', 'g', 'Carbs, g');
+    const fat = num('fq-fat', 'g', 'Fat, g');
+    const name = h('input', { id: 'fq-name', class: 'food-text', type: 'text', maxlength: String(FOOD_LIMITS.name), autocomplete: 'off', enterkeyhint: 'done', placeholder: 'e.g. Paneer tikka' });
+    const err = h('p', { class: 'food-err', id: 'fq-err', role: 'alert', hidden: true });
+    const secBtns = SECTIONS.map((x) => h('button', { type: 'button', class: 'seg-btn', dataset: { section: x }, onclick: () => { section = x; paintSec(); } }, SECTION_LABELS[x]));
+    const paintSec = () => secBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.section === (section ?? sectionAt()))));
+    const fields = h('div', { class: 'food-quick-row' },
+      h('div', { class: 'food-field', id: 'fq-kcal-f' }, h('label', { for: 'fq-kcal' }, 'Calories'), kcal),
+      h('div', { class: 'food-field' }, h('label', { for: 'fq-protein' }, 'Protein'), protein),
+      h('button', { class: 'btn primary food-quick-add', type: 'submit', id: 'fq-add' }, icon('plus'), 'Add'));
+    const more = h('details', { class: 'food-more', id: 'fq-more' },
+      h('summary', {}, 'More: name, carbs, fat, meal'),
+      h('div', { class: 'food-grid' },
+        h('div', { class: 'food-field wide' }, h('label', { for: 'fq-name' }, 'Name', h('small', { class: 'muted' }, ' (saved to Foods for next time)')), name),
+        h('div', { class: 'food-field' }, h('label', { for: 'fq-carbs' }, 'Carbs', h('span', { class: 'muted' }, ' g')), carbs),
+        h('div', { class: 'food-field' }, h('label', { for: 'fq-fat' }, 'Fat', h('span', { class: 'muted' }, ' g')), fat),
+        h('div', { class: 'food-field wide' }, h('span', { class: 'label', id: 'fq-sec-l' }, 'Meal'), h('div', { class: 'seg food-sections-seg', role: 'group', 'aria-labelledby': 'fq-sec-l' }, secBtns))));
+    const form = h('form', {
+      class: 'card food-quick', id: 'food-quick', novalidate: true, 'aria-labelledby': 'fq-h',
+      onsubmit: async (e) => {
+        e.preventDefault();
+        const proteinOnly = po();
+        const r = readQuickAdd({ name: name.value, kcal: proteinOnly ? '' : kcal.value, protein: protein.value, carbs: carbs.value, fat: fat.value }, { proteinOnly });
+        [kcal, protein, carbs, fat].forEach((i) => i.setAttribute('aria-invalid', 'false'));
+        if (r.error) {
+          err.hidden = false; err.textContent = r.error;
+          const f = { kcal, protein, carbs, fat }[r.field];
+          if (f) { f.setAttribute('aria-invalid', 'true'); if (f === carbs || f === fat) more.open = true; f.focus(); }
+          return;
+        }
+        err.hidden = true;
+        const sec = section ?? sectionAt();
+        let res;
+        try { res = await store.quickLog(date, r.values, sec); } catch (x) { err.hidden = false; err.textContent = x.message; return; }
+        const label = r.values.name || 'Food';
+        [kcal, protein, name, carbs, fat].forEach((i) => { i.value = ''; });
+        draw();
+        (proteinOnly ? protein : kcal).focus({ preventScroll: true }); // the keyboard stays up for the next one
+        loggedToast(`Added ${label} to ${SECTION_LABELS[sec]}${res.created ? ', saved to Foods' : ''}`, res.undo, () => draw());
+      },
+    },
+    h('h2', { id: 'fq-h' }, 'Quick add'),
+    fields, more, err);
+    return {
+      el: form,
+      paint: () => { const p = po(); form.querySelector('#fq-kcal-f').hidden = p; fields.classList.toggle('protein-only', p); paintSec(); },
+    };
+  }
+
+  // ---------- d) frequent ----------
+  function frequent() {
+    const items = frequentItems(store.state.meals, store.foods(), 8);
+    return h('section', { class: 'card food-freq', id: 'food-freq', 'aria-labelledby': 'food-freq-h' },
+      h('h2', { id: 'food-freq-h' }, 'Frequent'),
+      items.length
+        ? [chipList(items, { date, after: () => draw(), id: 'food-chips' }), h('p', { class: 'fine' }, 'Tap to log one serving. For another amount, tap the arrow or press and hold.')]
+        : h('p', { class: 'muted', id: 'food-freq-empty' }, 'What you log most shows up here for one tap. Start with + by a meal below: everyday foods like roti, dal and eggs are ready to pick.'));
+  }
+
+  // ---------- e) the day by section ----------
+  function sections() {
+    const groups = groupBySection(store.entriesOn(date));
+    return h('div', { class: 'food-secs', id: 'food-entries' }, groups.map((gp) => {
+      const label = SECTION_LABELS[gp.section];
+      if (!gp.entries.length) {
+        return h('button', {
+          class: 'food-sec-empty', type: 'button', dataset: { section: gp.section, fkey: `sec-${gp.section}` }, 'aria-label': `Add to ${label}`,
+          onclick: () => pick(gp.section),
+        }, icon('plus'), h('span', {}, label), h('small', {}, 'Add'));
+      }
+      return h('section', { class: 'card food-sec', dataset: { section: gp.section }, 'aria-labelledby': `food-sec-${gp.section}` },
+        h('div', { class: 'food-sec-head' },
+          h('h2', { id: `food-sec-${gp.section}` }, label),
+          h('span', { class: 'food-sec-total num' }, totalsText(gp.totals)),
+          h('button', { class: 'icon-btn food-sec-add', type: 'button', 'aria-label': `Add to ${label}`, dataset: { fkey: `sec-${gp.section}`, sectionAdd: gp.section }, onclick: () => pick(gp.section) }, icon('plus'))),
+        h('ul', { class: 'food-list' }, gp.entries.map(entryRow)));
+    }));
   }
 
   function entryRow(e) {
     const t = entryTotals(e);
     const expanded = open.has(e.id);
     const lines = e.ingredients ?? [];
+    const single = lines.length === 1 && !!e.foodId;
+    const amount = single ? qtyText(lines[0].qty * e.servings, lines[0].unit) : e.servings !== 1 ? `× ${one.format(e.servings)}` : null;
+    const expandable = lines.length > 1 || (lines.length === 1 && !single);
     return h('li', { class: `food-entry${expanded ? ' open' : ''}`, dataset: { entry: e.id } },
       h('div', { class: 'food-entry-row' },
         h('button', {
-          class: 'food-entry-main', type: 'button', 'aria-expanded': lines.length ? String(expanded) : null, dataset: { fkey: `${e.id}:open` },
-          onclick: () => { if (!lines.length) { editEntry(e); return; } if (expanded) open.delete(e.id); else open.add(e.id); draw(); },
+          class: 'food-entry-main', type: 'button', 'aria-expanded': expandable ? String(expanded) : null, dataset: { fkey: `${e.id}:open` },
+          onclick: () => { if (!expandable) { editEntry(e); return; } if (expanded) open.delete(e.id); else open.add(e.id); draw(); },
         },
-        h('span', { class: 'food-entry-name' }, e.name || 'Food', e.servings !== 1 ? h('span', { class: 'muted num' }, ` × ${one.format(e.servings)}`) : null),
+        h('span', { class: 'food-entry-name' }, e.name || 'Food', amount ? h('span', { class: 'muted num food-entry-amt' }, ` ${amount}`) : null),
         h('span', { class: 'food-entry-sum num' }, totalsText(t), e.kcalCalc && !po() ? h('span', { class: 'calc-tag' }, 'calculated') : null),
-        lines.length ? icon(expanded ? 'chevU' : 'chevD', 'food-chev') : null),
+        expandable ? icon(expanded ? 'chevU' : 'chevD', 'food-chev') : null),
         h('button', { class: 'icon-btn subtle', type: 'button', 'aria-label': `${e.name || 'Food'} options`, dataset: { fkey: `${e.id}:more` }, onclick: () => entryMenu(e) }, icon('more'))),
-      expanded && lines.length ? h('ul', { class: 'food-lines-view' }, lines.map((l) => h('li', { class: 'num' }, lineText(l, { proteinOnly: po() })))) : null);
+      expanded && expandable ? h('ul', { class: 'food-lines-view' }, lines.map((l) => h('li', { class: 'num' }, lineText(l, { proteinOnly: po() })))) : null);
   }
 
   function entryMenu(e) {
+    const cur = sectionOf(e);
     sheet({
       title: e.name || 'Food',
-      build: (close) => h('div', { class: 'menu' },
-        h('button', { class: 'menu-item', type: 'button', id: 'em-edit', onclick: () => { close(); editEntry(e); } }, icon('note'), h('span', {}, 'Edit')),
-        h('button', { class: 'menu-item danger', type: 'button', id: 'em-delete', onclick: () => { close(); removeEntry(e); } }, icon('trash'), h('span', {}, 'Delete'))),
+      build: (close) => h('div', { class: 'stack' },
+        h('div', { class: 'menu' },
+          h('button', { class: 'menu-item', type: 'button', id: 'em-edit', onclick: () => { close(); editEntry(e); } }, icon('note'), h('span', {}, 'Edit')),
+          h('button', { class: 'menu-item danger', type: 'button', id: 'em-delete', onclick: () => { close(); removeEntry(e); } }, icon('trash'), h('span', {}, 'Delete'))),
+        h('div', { class: 'food-field wide' }, h('span', { class: 'label', id: 'em-move-l' }, 'Move to'),
+          h('div', { class: 'seg food-sections-seg', role: 'group', 'aria-labelledby': 'em-move-l', id: 'em-move' }, SECTIONS.map((x) => h('button', {
+            type: 'button', class: 'seg-btn', 'aria-pressed': String(x === cur), dataset: { moveTo: x },
+            onclick: async () => { close(); if (x === cur) return; await store.updateEntry(date, normalizeEntry({ ...e, section: x })); draw(); toast(`Moved to ${SECTION_LABELS[x]}`); },
+          }, SECTION_LABELS[x]))))),
     });
   }
 
   async function editEntry(e) {
-    if (e.ingredients?.length) {
-      const r = await mealSheet({ meal: { title: e.name, ingredients: e.ingredients }, mode: 'entry', servings: e.servings });
+    const lines = e.ingredients ?? [];
+    if (lines.length === 1 && e.foodId) {
+      // A food: change its amount (its numbers scale with it).
+      const saved = store.findFood(e.foodId);
+      const per = { ...ingredientFromLine(lines[0], 'x'), ...(saved?.serving ? { serving: saved.serving } : {}) };
+      const n = await qtySheet({ title: e.name || 'Food', food: per, initial: lines[0].qty * e.servings });
+      if (!n) return;
+      const l = { ...lineFromIngredient(per, n), name: lines[0].name };
+      await store.updateEntry(date, normalizeEntry({ ...e, kcal: l.kcal, protein: l.protein, carbs: l.carbs, fat: l.fat, servings: 1, ingredients: [l] }));
+    } else if (lines.length) {
+      const r = await mealSheet({ meal: { title: e.name, ingredients: lines }, mode: 'entry', servings: e.servings });
       if (!r) return;
       const next = normalizeEntry({ ...e, name: r.title, ...r.totals, kcalCalc: false, servings: r.servings, ingredients: r.lines });
       if (next) await store.updateEntry(date, next);
@@ -101,22 +291,20 @@ export function renderFood(root, dateArg) {
 
   async function removeEntry(e) {
     const gone = await store.deleteEntry(date, e.id);
-    draw('#food-add');
+    draw(`[data-fkey="sec-${sectionOf(e)}"]`);
     if (gone) toast(`Deleted ${e.name || 'entry'}`, { timeout: 6000, action: { label: 'Undo', run: async () => { await store.restoreEntry(date, gone); draw(); } } });
   }
 
-  async function quickAdd() {
-    const r = await quickAddSheet({});
-    if (!r) return;
-    const e = quickEntry(r.values);
-    try {
-      await store.addEntry(date, e);
-      if (r.saveAsMeal) { await store.saveMeal(mealFromEntry(e)); }
-    } catch (err) { toast(err.message); return; }
-    draw('#food-add');
-    toast(r.saveAsMeal ? `Added ${e.name}, and saved as a meal` : `Added ${e.name || 'food'}`, { timeout: 5000, action: { label: 'Undo', run: async () => { const g = await store.deleteEntry(date, e.id); if (g) draw(); } } });
+  // ---------- f) copy (only when there is something to copy) ----------
+  function copyActions() {
+    const y = addDays(date, -1);
+    const hasY = store.entriesOn(y).length > 0;
+    const has = store.entriesOn(date).length > 0;
+    if (!hasY && !has) return null;
+    return h('div', { class: 'food-actions', id: 'food-copy' },
+      hasY ? h('button', { class: 'btn small soft', type: 'button', id: 'food-copy-y', dataset: { fkey: 'copy-y' }, onclick: copyYesterday }, icon('copy'), date === todayISO() ? 'Copy yesterday' : `Copy ${formatDayTitle(y)}`) : null,
+      has ? h('button', { class: 'btn small soft', type: 'button', id: 'food-copy-to', dataset: { fkey: 'copy-to' }, onclick: copyTo }, icon('calendar'), 'Copy day to…') : null);
   }
-
   async function copyYesterday() {
     const from = addDays(date, -1);
     let copies;
@@ -124,7 +312,6 @@ export function renderFood(root, dateArg) {
     draw();
     toast(`Copied ${copies.length} from ${formatDayTitle(from)}`, { timeout: 6000, action: { label: 'Undo', run: async () => { await undoCopy(date, copies); draw(); } } });
   }
-
   async function copyTo() {
     const to = await dateSheet({ title: 'Copy this day to…', value: addDays(date, 1), confirm: 'Copy' });
     if (!to) return;
@@ -137,145 +324,6 @@ export function renderFood(root, dateArg) {
     const ids = new Set(copies.map((c) => c.id));
     await store.setDayEntries(day, store.entriesOn(day).filter((e) => !ids.has(e.id)));
   };
-
-  // ---------- saved meals and ingredients ----------
-  function savedCard() {
-    const found = searchFood(store.state.meals, store.state.foodIngredients, query);
-    const searching = query.trim() !== '';
-    const search = h('input', {
-      type: 'search', id: 'food-search', class: 'food-text', placeholder: 'Search meals and ingredients', 'aria-label': 'Search meals and ingredients',
-      autocomplete: 'off', value: query, dataset: { fkey: 'search' },
-      oninput: (ev) => { query = ev.target.value; const pos = ev.target.selectionStart; draw('#food-search'); const s = view.querySelector('#food-search'); s?.setSelectionRange(pos, pos); },
-    });
-    const mealsList = h('ul', { class: 'food-list', id: 'food-meals' }, found.meals.map(mealRow));
-    const ingList = h('ul', { class: 'food-list', id: 'food-ings' }, found.ingredients.map(ingRow));
-    const segBtn = (id, label) => h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': String(tab === id), dataset: { fkey: `tab-${id}` }, onclick: () => { tab = id; draw(`[data-fkey="tab-${id}"]`); } }, label);
-    return h('section', { class: 'card food-saved', 'aria-labelledby': 'food-saved-h' },
-      h('h2', { id: 'food-saved-h' }, 'Saved'),
-      search,
-      searching ? null : h('div', { class: 'seg seg-wide', role: 'group', 'aria-label': 'Saved' }, segBtn('meals', `Meals (${store.state.meals.length})`), segBtn('ings', `Ingredients (${store.state.foodIngredients.length})`)),
-      searching || tab === 'meals' ? [
-        searching ? h('h3', { class: 'food-sub' }, 'Meals') : null,
-        found.meals.length ? mealsList : h('p', { class: 'muted' }, searching ? 'No meals match.' : 'No saved meals yet.'),
-        searching ? null : h('button', { class: 'btn block', type: 'button', id: 'food-new-meal', dataset: { fkey: 'new-meal' }, onclick: newMeal }, icon('plus'), 'New meal'),
-      ] : null,
-      searching || tab === 'ings' ? [
-        searching ? h('h3', { class: 'food-sub' }, 'Ingredients') : null,
-        found.ingredients.length ? ingList : h('p', { class: 'muted' }, searching ? 'No ingredients match.' : 'No saved ingredients yet. Save one from a meal, or add it here.'),
-        searching ? null : h('button', { class: 'btn block', type: 'button', id: 'food-new-ing', dataset: { fkey: 'new-ing' }, onclick: newIngredient }, icon('plus'), 'New ingredient'),
-      ] : null);
-  }
-
-  function mealRow(m) {
-    const t = mealTotals(m);
-    return h('li', { class: 'food-saved-row', dataset: { meal: m.id } },
-      h('button', { class: 'food-entry-main', type: 'button', dataset: { fkey: `m-${m.id}` }, 'aria-label': `Log ${m.title}, 1 serving`, onclick: () => logMeal(m, 1) },
-        h('span', { class: 'food-entry-name' }, m.title),
-        h('span', { class: 'food-entry-sum num' }, totalsText(t), m.ingredients.length ? h('span', { class: 'muted' }, ` · ${m.ingredients.length} ingredient${m.ingredients.length === 1 ? '' : 's'}`) : null)),
-      h('button', { class: 'icon-btn subtle', type: 'button', 'aria-label': `${m.title} options`, dataset: { fkey: `m-${m.id}:more` }, onclick: () => mealMenu(m) }, icon('more')));
-  }
-
-  function mealMenu(m) {
-    sheet({
-      title: m.title,
-      build: (close) => h('div', { class: 'menu' },
-        h('div', { class: 'food-menu-servings', role: 'group', 'aria-label': 'Log servings' },
-          [0.5, 1.5, 2].map((n) => h('button', { class: 'btn soft', type: 'button', dataset: { logServings: String(n) }, onclick: () => { close(); logMeal(m, n); } }, `Log ${one.format(n)}`)),
-          h('button', { class: 'btn soft', type: 'button', id: 'mm-custom', onclick: async () => { close(); const n = await amountSheet({ title: `Log ${m.title}` }); if (n) logMeal(m, n); } }, 'Other…')),
-        h('button', { class: 'menu-item', type: 'button', id: 'mm-tweak', onclick: () => { close(); tweakAndLog(m); } }, icon('list-details'), h('span', {}, 'Change for this time, then log')),
-        h('button', { class: 'menu-item', type: 'button', id: 'mm-edit', onclick: () => { close(); editMeal(m); } }, icon('note'), h('span', {}, 'Edit')),
-        h('button', { class: 'menu-item', type: 'button', id: 'mm-dup', onclick: () => { close(); copyMeal(m); } }, icon('copy'), h('span', {}, 'Copy and edit')),
-        h('button', { class: 'menu-item danger', type: 'button', id: 'mm-delete', onclick: () => { close(); deleteMeal(m); } }, icon('trash'), h('span', {}, 'Delete'))),
-    });
-  }
-
-  async function logMeal(m, servings, lines = undefined) {
-    const e = mealEntry(m, { servings, ...(lines ? { lines } : {}) });
-    try { await store.addEntry(date, e); } catch (err) { toast(err.message); return; }
-    await store.markMealUsed(m.id);
-    draw();
-    toast(`Logged ${m.title}${servings !== 1 ? ` × ${one.format(servings)}` : ''}`, { timeout: 5000, action: { label: 'Undo', run: async () => { await store.deleteEntry(date, e.id); draw(); } } });
-  }
-  async function tweakAndLog(m) {
-    const r = await mealSheet({ meal: m, mode: 'log' });
-    if (!r) return;
-    const e = normalizeEntry({ ...mealEntry(m, { servings: r.servings, lines: r.lines }), name: r.title, ...(r.lines.length ? {} : r.totals) });
-    try { await store.addEntry(date, e); } catch (err) { toast(err.message); return; }
-    await store.markMealUsed(m.id);
-    draw();
-    toast(`Logged ${r.title} (changed this time)`, { timeout: 5000, action: { label: 'Undo', run: async () => { await store.deleteEntry(date, e.id); draw(); } } });
-  }
-  async function newMeal() {
-    const m = await mealSheet({ mode: 'new' });
-    if (!m) return;
-    try { await store.saveMeal(m); } catch (err) { toast(err.message); return; }
-    tab = 'meals';
-    draw(`[data-meal="${CSS.escape(m.id)}"] .food-entry-main`);
-    toast(`Saved ${m.title}`);
-  }
-  async function editMeal(m) {
-    const next = await mealSheet({ meal: m, mode: 'edit' });
-    if (!next) return;
-    await store.saveMeal(next);
-    draw(`[data-meal="${CSS.escape(m.id)}"] .food-entry-main`);
-    toast('Meal saved. Entries you logged before keep their own numbers.');
-  }
-  async function copyMeal(m) {
-    const copy = duplicateMeal(m);
-    const next = await mealSheet({ meal: copy, mode: 'new' });
-    if (!next) return;
-    try { await store.saveMeal(next); } catch (err) { toast(err.message); return; }
-    draw();
-    toast(`Saved ${next.title}`);
-  }
-  async function deleteMeal(m) {
-    const ok = await confirmDialog({ title: `Delete ${m.title}?`, message: 'Only the saved meal goes. Everything you logged with it stays as it is.', confirmLabel: 'Delete', danger: true });
-    if (!ok) return;
-    const gone = await store.deleteMeal(m.id);
-    draw();
-    if (gone) toast(`Deleted ${m.title}`, { timeout: 6000, action: { label: 'Undo', run: async () => { await store.restoreMeal(gone); draw(); } } });
-  }
-
-  function ingRow(i) {
-    return h('li', { class: 'food-saved-row', dataset: { ing: i.id } },
-      h('button', { class: 'food-entry-main', type: 'button', dataset: { fkey: `i-${i.id}` }, 'aria-label': `Log ${i.name}, 1 ${i.unit || 'serving'}`, onclick: () => logIngredient(i, 1) },
-        h('span', { class: 'food-entry-name' }, i.name),
-        h('span', { class: 'food-entry-sum num' }, perUnitText(i))),
-      h('button', { class: 'icon-btn subtle', type: 'button', 'aria-label': `${i.name} options`, dataset: { fkey: `i-${i.id}:more` }, onclick: () => ingMenu(i) }, icon('more')));
-  }
-  function ingMenu(i) {
-    sheet({
-      title: i.name,
-      build: (close) => h('div', { class: 'menu' },
-        h('button', { class: 'menu-item', type: 'button', id: 'im-amount', onclick: async () => { close(); const n = await amountSheet({ title: `Log ${i.name}`, label: `How many (${i.unit || 'servings'})`, max: 1000 }); if (n) logIngredient(i, n); } }, icon('plus'), h('span', {}, 'Log an amount…')),
-        h('button', { class: 'menu-item', type: 'button', id: 'im-edit', onclick: async () => { close(); const x = await ingredientSheet({ ingredient: i }); if (x) { await store.saveIngredient(x); draw(); toast('Ingredient saved. Meals and entries keep their own numbers.'); } } }, icon('note'), h('span', {}, 'Edit')),
-        h('button', { class: 'menu-item', type: 'button', id: 'im-dup', onclick: async () => { close(); const x = await ingredientSheet({ ingredient: i, copy: true }); if (x) { await store.saveIngredient(x); draw(); } } }, icon('copy'), h('span', {}, 'Copy and edit')),
-        h('button', {
-          class: 'menu-item danger', type: 'button', id: 'im-delete',
-          onclick: async () => {
-            close();
-            const gone = await store.deleteIngredient(i.id);
-            draw();
-            if (gone) toast(`Deleted ${i.name}`, { timeout: 6000, action: { label: 'Undo', run: async () => { await store.restoreIngredient(gone); draw(); } } });
-          },
-        }, icon('trash'), h('span', {}, 'Delete'))),
-    });
-  }
-  async function logIngredient(i, qty) {
-    const line = lineFromIngredient(i, qty);
-    const e = normalizeEntry({ id: `e-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, at: Date.now(), name: i.name, kcal: line.kcal, protein: line.protein, carbs: line.carbs, fat: line.fat, servings: 1, ingredients: [line] });
-    try { await store.addEntry(date, e); } catch (err) { toast(err.message); return; }
-    draw();
-    toast(`Logged ${one.format(qty)} ${i.unit || ''} ${i.name}`.replace(/\s+/g, ' '), { timeout: 5000, action: { label: 'Undo', run: async () => { await store.deleteEntry(date, e.id); draw(); } } });
-  }
-  async function newIngredient() {
-    const x = await ingredientSheet({});
-    if (!x) return;
-    try { await store.saveIngredient(x); } catch (err) { toast(err.message); return; }
-    tab = 'ings';
-    draw();
-    toast(`Saved ${x.name}`);
-  }
 
   draw();
   return undefined;

@@ -131,9 +131,10 @@ const evil = `{
   "nutrition": { "enabled": true, "sex": "<x>", "birthYear": "1990<script>" },
   "intake": { "__proto__": { "kcal": 1 }, "2026-11-18": { "kcal": "<1>", "protein": 100 } },
   "foodLog": { "__proto__": [{ "id": "p", "kcal": 1 }], "2026-11-18": [{ "id": "e-x", "name": ${J(XSS_IMG)}, "kcal": 500, "protein": "NaN", "servings": 1,
-    "ingredients": [{ "name": ${J(XSS_SCRIPT)}, "qty": 1, "kcal": 1 }] }, { "id": "<bad>", "kcal": 1 }, { "id": "e-y", "kcal": -5 }] },
+    "ingredients": [{ "name": ${J(XSS_SCRIPT)}, "qty": 1, "kcal": 1 }], "section": ${J(XSS_SVG)}, "foodId": "__proto__" }, { "id": "<bad>", "kcal": 1 }, { "id": "e-y", "kcal": -5 }] },
   "meals": [{ "id": "m-x", "title": ${J(XSS_SVG)}, "ingredients": [{ "name": ${J(XSS_IMG)}, "qty": 2, "unit": "<b>", "kcal": 99999 }] }, { "id": "__proto__", "title": "p" }],
-  "foodIngredients": [{ "id": "i-x", "name": ${J(XSS_SCRIPT)}, "unit": ${J(XSS_IMG)}, "kcal": 78 }, { "id": "constructor", "name": "c" }]
+  "foodIngredients": [{ "id": "i-x", "name": ${J(XSS_SCRIPT)}, "unit": ${J(XSS_IMG)}, "kcal": 78, "hidden": "yes", "auto": 1, "starter": true, "lastQty": "NaN", "serving": -4, "uses": "9", "lastUsed": "<x>" },
+    { "id": "s-egg", "name": ${J(XSS_SVG)}, "unit": "egg", "kcal": 78, "uses": 3, "lastUsed": 5 }, { "id": "constructor", "name": "c" }]
 }`;
 check(await importFile('evil.json', evil), 'the malicious backup is accepted (as data) after confirming');
 for (const h of ['#/', '#/cal/2026-11', '#/day/2026-11-18', '#/plan', '#/progress', '#/progress/~records', '#/progress/~body', '#/progress/~consistency', '#/settings', '#/settings/profile', '#/settings/nutrition']) await go(h);
@@ -152,9 +153,23 @@ await go('#/food/2026-11-18');
 await ev(`document.querySelector('#food-entries .food-entry-main')?.click(); true`);
 await new Promise((r) => setTimeout(r, 300));
 check((await ev('window.__xss')) === undefined && (await ev(`document.querySelectorAll('main img, main script, main svg[onload], main [onerror], main [onload]').length`)) === 0, 'food entries, meals and ingredients from the file: nothing ran, no element made it in');
-check((await text('#food-entries .food-entry-name')).includes('<img src=x') && (await text('.food-lines-view')).includes('<script>') && (await text('#food-meals .food-entry-name')).includes('<svg onload'), 'their names show as plain text');
-check(J(await store('[Object.keys(m.state.foodLog), m.state.foodLog["2026-11-18"].map(e => [e.id, e.protein]), m.state.meals.map(x => x.id), m.state.meals[0].ingredients[0].kcal, m.state.foodIngredients.map(i => i.id)]')) === J([['2026-11-18'], [['e-x', null]], ['m-x'], 0, ['i-x']]),
-  'a "__proto__" day, bad ids, NaN and out-of-range numbers are dropped');
+check((await text('#food-entries .food-entry-name')).includes('<img src=x') && (await text('.food-lines-view')).includes('<script>'), 'their names show as plain text');
+// 1.23: the picker (Recent, Meals, Foods, the Frequent chips) shows the same names as text too.
+await ev(`document.querySelector('[data-section-add], .food-sec-empty').click(); true`);
+await new Promise((r) => setTimeout(r, 500));
+for (const t of ['recent', 'meals', 'foods']) { await ev(`document.querySelector('[data-tab="${t}"]').click(); true`); await new Promise((r) => setTimeout(r, 200)); }
+const pickText = await ev(`document.querySelector('dialog[open]').textContent`);
+await ev(`document.querySelector('[data-tab="meals"]').click(); true`);
+await new Promise((r) => setTimeout(r, 200));
+check((await ev(`document.querySelector('#pick-meals .pick-name').textContent`)).includes('<svg onload') && (await ev('window.__xss')) === undefined
+  && (await ev(`document.querySelectorAll('dialog img, dialog script, dialog svg[onload], dialog [onerror], dialog [onload]').length`)) === 0 && typeof pickText === 'string', 'the picker: meal and food names are plain text, nothing ran');
+await ev(`document.querySelector('dialog[open]').close(); true`);
+await new Promise((r) => setTimeout(r, 300));
+check((await text('#food-chips')).includes('<svg onload') && (await ev(`document.querySelectorAll('#food-chips svg[onload], #food-chips [onload]').length`)) === 0, 'Frequent chips: a starter food renamed with markup is plain text');
+check(J(await store('[Object.keys(m.state.foodLog), m.state.foodLog["2026-11-18"].map(e => [e.id, e.protein, e.section ?? null, e.foodId ?? null]), m.state.meals.map(x => x.id), m.state.meals[0].ingredients[0].kcal, m.state.foodIngredients.map(i => i.id)]')) === J([['2026-11-18'], [['e-x', null, null, null]], ['m-x'], 0, ['i-x', 's-egg']]),
+  'a "__proto__" day, bad ids, NaN, out-of-range numbers, a bad section and a "__proto__" food link are dropped');
+check(J(await store('m.state.foodIngredients.map(i => ["hidden", "auto", "starter", "lastQty", "serving", "uses", "lastUsed"].filter(k => k in i))')) === J([[], ['starter', 'uses', 'lastUsed']]),
+  '1.23 food fields: wrong types are dropped; "starter" only on a real starter id');
 check(J(await ev('window.__csp')) === '[]', `still no CSP violations (${J(await ev('window.__csp'))})`);
 
 // ---- files that are refused, with a message, changing nothing ----

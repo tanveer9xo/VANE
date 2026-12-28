@@ -1,16 +1,18 @@
-// Progress → Food (1.22): #/progress/~food. Weekly averages over logged days, daily bars for the last 4 weeks (with a
-// table twin), bodyweight from the Body log (7-day average, weekly change only with 3+ weigh-ins), and the "Cut check".
+// Progress → Food (1.22, redesigned in 1.23): #/progress/~food. A Week / Month toggle (the last 7 or 30 days), the
+// averages over logged days, four stacked charts on one date axis (calories with the target and a 7-day average,
+// protein with its target range, bodyweight's 7-day average, days logged) with a table twin, and the Cut check.
 import { h, icon } from '../ui.js';
 import * as store from '../store.js';
-import { recentWeeks, weeklyWeightChange, weightSeries, cutCheck, MIN_WEIGH_INS } from '../food.js';
+import { chartDays, weightAvgSeries, weeklyWeightChange, cutCheck, MIN_WEIGH_INS } from '../food.js';
 import { exerciseUsage, exerciseHistory } from '../stats.js';
-import { dayBars, lineChart } from '../chart.js';
+import { foodCharts } from '../foodchart.js';
 import { exName } from '../library.js';
 import { fmtW, fmtWU, toShownW, wUnit } from '../units.js';
-import { todayISO, addDays, formatShort } from '../dates.js';
+import { todayISO, addDays } from '../dates.js';
 import { int, one, po } from './food.js';
 
 const signed = (n, f) => `${n > 0 ? '+' : n < 0 ? '−' : '±'}${f(Math.abs(n))}`;
+let range = 'week'; // kept while the app is open
 
 export function renderFoodWeek(view) {
   const today = todayISO();
@@ -18,67 +20,78 @@ export function renderFoodWeek(view) {
     view.append(h('section', { class: 'card' }, h('p', {}, 'The food log is off.'), h('a', { class: 'btn primary', href: '#/settings/food' }, 'Turn it on in Settings')));
     return undefined;
   }
-  const proteinOnly = po();
-  const tg = store.foodTargetsNow();
-  const weeks = recentWeeks(store.state.foodLog, today, store.state.settings.weekStartsOn, 4);
-  const now = weeks.at(-1);
-  const avgLine = (w) => [proteinOnly ? null : (w.kcal != null ? `${int.format(w.kcal)}${tg.kcal ? ` / ${int.format(tg.kcal)}` : ''} kcal` : null),
-    w.protein != null ? `protein ${one.format(w.protein)}${tg.protein ? ` / ${int.format(tg.protein.lo)}` : ''} g` : null].filter(Boolean).join(', ');
-  const loggedText = (w) => `${w.logged} of ${w.counted < 7 ? `${w.counted} days so far` : '7 days'} logged`;
+  const holder = h('div', { class: 'stack food-progress', id: 'food-progress' });
+  view.append(holder);
 
-  // ---- this week and the last 4 ----
-  const weekCard = h('section', { class: 'card food-week', id: 'food-week', 'aria-labelledby': 'fw-h' },
-    h('h2', { id: 'fw-h' }, 'This week'),
-    now.logged ? h('p', { class: 'food-week-avg num', id: 'fw-avg' }, `Average ${avgLine(now)}`) : h('p', { class: 'muted', id: 'fw-avg' }, 'Nothing logged this week yet.'),
-    h('p', { class: 'fine', id: 'fw-logged' }, `${loggedText(now)}. Averages count logged days only.`),
-    h('table', { class: 'data-table food-weeks', id: 'fw-table' },
-      h('caption', { class: 'sr-only' }, 'Average per logged day, last 4 weeks'),
-      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Week of'), proteinOnly ? null : h('th', { scope: 'col', class: 'n' }, 'kcal'), h('th', { scope: 'col', class: 'n' }, 'Protein'), h('th', { scope: 'col', class: 'n' }, 'Logged'))),
-      h('tbody', {}, [...weeks].reverse().map((w) => h('tr', {},
-        h('th', { scope: 'row' }, formatShort(w.start, today)),
-        proteinOnly ? null : h('td', { class: 'n num' }, w.kcal != null ? int.format(w.kcal) : '–'),
-        h('td', { class: 'n num' }, w.protein != null ? `${one.format(w.protein)} g` : '–'),
-        h('td', { class: 'n num' }, `${w.logged}/${w.counted}`))))));
+  function draw() {
+    const proteinOnly = po();
+    const tg = store.foodTargetsNow();
+    const days = range === 'week' ? 7 : 30;
+    const from = addDays(today, -(days - 1));
+    const rows = chartDays(store.state.foodLog, from, today);
+    const body = store.bodyEntries().filter((e) => e.weight != null);
+    const weights = weightAvgSeries(body, from, today);
+    const logged = rows.filter((r) => r.logged);
+    const avg = (k) => (logged.length ? logged.reduce((n, r) => n + r[k], 0) / logged.length : null);
+    const kAvg = avg('kcal');
+    const pAvg = avg('protein');
 
-  // ---- daily bars, last 4 weeks ----
-  const days = weeks.flatMap((w) => w.days).filter((d) => !d.future);
-  const charts = h('section', { class: 'card', 'aria-labelledby': 'fc-h' },
-    h('h2', { id: 'fc-h' }, 'Last 4 weeks'),
-    proteinOnly ? null : h('h3', { class: 'food-sub' }, 'Calories'),
-    proteinOnly ? null : dayBars(days.map((d) => ({ date: d.date, value: d.kcal })), { label: 'Calories per day, last 4 weeks', valueName: 'kcal', format: (v) => `${int.format(v)} kcal`, target: tg.kcal, targetName: 'Target' }),
-    h('h3', { class: 'food-sub' }, 'Protein'),
-    dayBars(days.map((d) => ({ date: d.date, value: d.protein })), { label: 'Protein per day, last 4 weeks', valueName: 'Protein', format: (v) => `${one.format(v)} g`, target: tg.protein?.lo ?? null, targetName: 'Target' }));
+    const seg = h('div', { class: 'seg seg-wide', role: 'group', 'aria-label': 'Range' },
+      [['week', 'Week'], ['month', 'Month']].map(([id, label]) => h('button', {
+        type: 'button', class: 'seg-btn', 'aria-pressed': String(range === id), dataset: { range: id },
+        onclick: () => { range = id; draw(); holder.querySelector(`[data-range="${id}"]`)?.focus(); },
+      }, label)));
+    const summary = h('section', { class: 'card food-sum-card', id: 'food-sum', 'aria-labelledby': 'fsum-h' },
+      h('h2', { id: 'fsum-h' }, range === 'week' ? 'Last 7 days' : 'Last 30 days'),
+      seg,
+      logged.length ? h('div', { class: 'food-tiles' },
+        proteinOnly ? null : h('div', { class: 'food-tile', id: 'fsum-kcal' }, h('span', { class: 'food-tile-v num' }, int.format(Math.round(kAvg))), h('span', { class: 'food-tile-l' }, `kcal a day${tg.kcal ? `, target ${int.format(tg.kcal)}` : ''}`)),
+        h('div', { class: 'food-tile', id: 'fsum-protein' }, h('span', { class: 'food-tile-v num' }, `${one.format(pAvg)} g`), h('span', { class: 'food-tile-l' }, `protein a day${tg.protein ? `, target ${tg.protein.lo}${tg.protein.hi !== tg.protein.lo ? `–${tg.protein.hi}` : ''} g` : ''}`)),
+        h('div', { class: 'food-tile', id: 'fsum-logged' }, h('span', { class: 'food-tile-v num' }, `${logged.length} of ${days}`), h('span', { class: 'food-tile-l' }, 'days logged'))) : null,
+      logged.length ? h('p', { class: 'fine' }, 'Averages count logged days only.') : null);
 
-  // ---- bodyweight (the Body log) ----
-  const body = store.bodyEntries().filter((e) => e.weight != null);
-  const from = weeks[0].start;
-  const series = weightSeries(body, from, today);
-  const change = weeklyWeightChange(body, now.start, today);
-  const shownKg = (kg) => `${fmtW(kg, 1)} ${wUnit()}`;
-  const weightCard = h('section', { class: 'card', id: 'food-weight', 'aria-labelledby': 'fwt-h' },
-    h('div', { class: 'section-head' }, h('h2', { id: 'fwt-h' }, 'Bodyweight'), h('a', { class: 'btn small subtle', href: `#/progress/~body/${today}` }, 'Log weigh-in')),
-    series.length >= 2
-      ? lineChart(series.map((p) => ({ date: p.date, value: Math.round(toShownW(p.value) * 10) / 10, line: p.line == null ? null : Math.round(toShownW(p.line) * 10) / 10 })), { label: 'Bodyweight, last 4 weeks', valueName: 'Weigh-in', lineName: '7-day average', format: (v) => `${one.format(v)} ${wUnit()}` })
-      : h('p', { class: 'muted' }, 'Weigh in on a few days to see the trend here (Progress → Body).'),
-    h('p', { class: 'fine', id: 'fwt-change' }, change
-      ? `This week: ${signed(change.change, shownKg)} on the 7-day average (${change.weighIns} weigh-ins).`
-      : `A weekly change shows once there are at least ${MIN_WEIGH_INS} weigh-ins this week and ${MIN_WEIGH_INS} the week before.`));
+    const shownKg = (kg) => `${fmtW(kg, 1)} ${wUnit()}`;
+    const change = weeklyWeightChange(body, addDays(today, -6), today);
+    const charts = logged.length
+      ? h('section', { class: 'card food-charts-card', id: 'food-charts', 'aria-labelledby': 'fch-h' },
+        h('h2', { id: 'fch-h' }, 'Day by day'),
+        foodCharts(rows.map((r, i) => ({ ...r, weight: weights[i].avg == null ? null : Math.round(toShownW(weights[i].avg) * 10) / 10, weighed: weights[i].weighed })), {
+          target: tg.kcal, protein: tg.protein, proteinOnly, label: `Food, ${range === 'week' ? 'last 7 days' : 'last 30 days'}`,
+          kcal: (v) => `${int.format(v)} kcal`, g: (v) => `${one.format(v)} g`, w: (v) => `${one.format(v)} ${wUnit()}`,
+        }),
+        h('p', { class: 'fine', id: 'fwt-change' }, change
+          ? `Bodyweight this week: ${signed(change.change, shownKg)} on the 7-day average (${change.weighIns} weigh-ins).`
+          : `A weekly bodyweight change shows once there are at least ${MIN_WEIGH_INS} weigh-ins this week and ${MIN_WEIGH_INS} the week before.`))
+      : h('section', { class: 'card food-empty', id: 'food-charts-empty' },
+        icon('bowl'),
+        h('h2', {}, range === 'week' ? 'Nothing logged in the last 7 days' : 'Nothing logged in the last 30 days'),
+        h('p', { class: 'muted' }, 'Log what you eat on the Food screen and your calories, protein and bodyweight trend show up here, day by day.'),
+        h('a', { class: 'btn primary', href: `#/food/${today}`, id: 'food-charts-go' }, icon('plus'), 'Log today’s food'));
 
-  // ---- cut check ----
-  const usage = [...exerciseUsage(store.allSessions(), today).values()]
-    .filter((u) => u.lastDate >= addDays(today, -27) && store.mechanicFor(u.name) === 'compound')
-    .sort((a, b) => b.count - a.count).slice(0, 3);
-  const lifts = usage.map((u) => ({ name: u.name, history: exerciseHistory(store.allSessions(), u.key, { today }) }));
-  const cc = cutCheck(body, lifts, today);
-  const cut = h('section', { class: 'card food-cut', id: 'food-cut', 'aria-labelledby': 'fcut-h' },
-    h('h2', { id: 'fcut-h' }, 'Cut check', h('span', { class: 'tag-guide' }, 'A guide')),
-    cc ? [
-      h('p', { class: 'food-cut-line num', id: 'fcut-line' }, `Bodyweight ${signed(cc.weightChange, shownKg)}, strength ${cc.strengthPct > 0 ? '+' : cc.strengthPct < 0 ? '−' : '±'}${Math.abs(cc.strengthPct)}%`),
-      h('p', { class: 'fine' }, 'Over the last 4 weeks: the change in your 7-day average bodyweight, and in your best est. 1RM (last 2 weeks against the 2 before) for:'),
-      h('ul', { class: 'rows food-cut-lifts' }, cc.lifts.map((l) => h('li', { class: 'num' }, `${exName(l.name)}: ${fmtWU(l.before)} → ${fmtWU(l.after)} (${l.pct > 0 ? '+' : l.pct < 0 ? '−' : '±'}${Math.abs(l.pct)}%)`))),
-      h('p', { class: 'fine' }, 'Weight and strength both move for many reasons (sleep, water, how a session went). Look at the trend over weeks, not one number.'),
-    ] : h('p', { class: 'muted', id: 'fcut-wait' }, `Shows once there are ${MIN_WEIGH_INS}+ weigh-ins in the last 7 days and in the 7 days four weeks ago, and a compound lift logged in both halves of those 4 weeks.`));
-
-  view.append(weekCard, charts, weightCard, cut);
+    // ---- cut check ----
+    const usage = [...exerciseUsage(store.allSessions(), today).values()]
+      .filter((u) => u.lastDate >= addDays(today, -27) && store.mechanicFor(u.name) === 'compound')
+      .sort((a, b) => b.count - a.count).slice(0, 3);
+    const lifts = usage.map((u) => ({ name: u.name, history: exerciseHistory(store.allSessions(), u.key, { today }) }));
+    const cc = cutCheck(body, lifts, today);
+    const pct = (p) => `${p > 0 ? '+' : p < 0 ? '−' : '±'}${Math.abs(p)}%`;
+    const cut = h('section', { class: 'card food-cut', id: 'food-cut', 'aria-labelledby': 'fcut-h' },
+      h('h2', { id: 'fcut-h' }, 'Cut check', h('span', { class: 'tag-guide' }, 'A guide')),
+      cc ? [
+        h('div', { class: 'food-tiles', id: 'fcut-line' },
+          h('div', { class: 'food-tile' }, h('span', { class: 'food-tile-v num' }, signed(cc.weightChange, shownKg)), h('span', { class: 'food-tile-l' }, 'bodyweight, 4 weeks')),
+          h('div', { class: 'food-tile' }, h('span', { class: 'food-tile-v num' }, pct(cc.strengthPct)), h('span', { class: 'food-tile-l' }, 'strength (best est. 1RM)'))),
+        h('ul', { class: 'rows food-cut-lifts' }, cc.lifts.map((l) => h('li', { class: 'num' }, `${exName(l.name)}: ${fmtWU(l.before)} → ${fmtWU(l.after)} (${pct(l.pct)})`))),
+        h('p', { class: 'fine' }, 'The change in your 7-day average bodyweight over 4 weeks, beside your best est. 1RM in the last 2 weeks against the 2 before. Weight and strength both move for many reasons (sleep, water, how a session went): look at the trend over weeks, not one number.'),
+      ] : [
+        h('p', { class: 'muted', id: 'fcut-wait' }, 'Not enough data yet. This compares your bodyweight with your strength while you eat less, so it needs a few weeks of both:'),
+        h('ul', { class: 'food-cut-needs' },
+          h('li', {}, `${MIN_WEIGH_INS}+ weigh-ins in the last 7 days, and in the 7 days four weeks ago`),
+          h('li', {}, 'A compound lift (squat, bench, row …) logged in both halves of those 4 weeks')),
+        h('a', { class: 'btn small soft', href: `#/progress/~body/${today}` }, icon('scale'), 'Log a weigh-in'),
+      ]);
+    holder.replaceChildren(summary, charts, cut);
+  }
+  draw();
   return undefined;
 }

@@ -113,10 +113,19 @@ check((await ev(`document.querySelector('main h1')?.textContent`)) === 'Planner'
 // 1.22: the food log's screens, offline and under /VANE/ (its files are in the precache list like every other).
 await ev(`import('./js/store.js').then(async (m) => { await m.saveFoodSettings({ enabled: true }); location.hash = '#/food/2026-11-20'; return true; })`);
 await sleep(600);
-check((await ev(`document.querySelector('main h1')?.textContent`)) === 'Food' && !!(await ev(`document.querySelector('#food-add')`)), 'offline: the Food screen opens (#/food/…)');
+check((await ev(`document.querySelector('main h1')?.textContent`)) === 'Food' && !!(await ev(`document.querySelector('#fq-add')`)), 'offline: the Food screen opens (#/food/…)');
+// 1.23: the picker and its starter foods work offline (they ship in the app's own files).
+await ev(`document.querySelector('.food-sec-empty').click(); true`);
+await sleep(500);
+check((await ev(`document.querySelectorAll('#pick-foods .pick-row').length`)) >= 40, 'offline: the picker opens with the starter foods');
+await ev(`document.querySelector('[data-pick-add="f:s-egg"]').click(); true`);
+await sleep(400);
+check(/1 added/.test(await ev(`document.querySelector('#pick-sum')?.textContent ?? ''`)), 'offline: one tap adds a food');
+await ev(`document.querySelector('#pick-done').click(); true`);
+await sleep(400);
 await ev(`location.hash = '#/progress/~food'; true`);
 await sleep(600);
-check(!!(await ev(`document.querySelector('#food-week')`)), 'offline: Progress → Food opens');
+check(!!(await ev(`document.querySelector('#food-progress')`)) && !!(await ev(`document.querySelector('#food-chart, #food-charts-empty')`)), 'offline: Progress → Food opens (its charts, or the empty state when nothing is in the last 7 days)');
 await ev(`location.hash = '#/settings/food'; true`);
 await sleep(500);
 check((await ev(`document.querySelector('main h1')?.textContent`)) === 'Food log', 'offline: Settings → Food log opens');

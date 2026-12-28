@@ -103,10 +103,11 @@ const V10 = {
     ],
     splits: [{ id: 's-1', name: 'My week', days: { sun: 'Break', mon: 'Push', tue: 't-arms', wed: 'Legs', thu: 'Break', fri: 'Push', sat: 'Break' }, types: [{ id: 'Push', name: 'Push', short: 'Push', color: 'red', kind: 'lift' }], templates: { Push: [] }, createdAt: 1, updatedAt: 1 }],
     nutrition: { enabled: false }, intake: {}, lastExportAt: 1763290000000,
-    // 1.22: food data a later update must carry through untouched (and keep in its snapshot)
-    foodLog: { '2026-11-16': [{ id: 'e-1', name: 'Oats', kcal: 150, kcalCalc: false, protein: 5, carbs: 27, fat: 3, servings: 1, at: 1 }, { id: 'e-2', name: 'Egg breakfast', kcal: 474, kcalCalc: false, protein: 25, carbs: null, fat: null, servings: 1, at: 2, mealId: 'm-1', ingredients: [{ name: 'Egg', qty: 3, unit: 'egg', kcal: 234, protein: 18, carbs: null, fat: null }] }] },
+    // 1.22: food data a later update must carry through untouched (and keep in its snapshot); 1.23 optional fields too
+    // (an entry's section and food link, a food's auto-saved flag, usual amount, last amount and use count).
+    foodLog: { '2026-11-16': [{ id: 'e-1', name: 'Oats', kcal: 150, kcalCalc: false, protein: 5, carbs: 27, fat: 3, servings: 1, at: 1, section: 'breakfast', foodId: 'i-1' }, { id: 'e-2', name: 'Egg breakfast', kcal: 474, kcalCalc: false, protein: 25, carbs: null, fat: null, servings: 1, at: 2, mealId: 'm-1', ingredients: [{ name: 'Egg', qty: 3, unit: 'egg', kcal: 234, protein: 18, carbs: null, fat: null }] }] },
     meals: [{ id: 'm-1', title: 'Egg breakfast', ingredients: [{ name: 'Egg', qty: 3, unit: 'egg', kcal: 234, protein: 18, carbs: null, fat: null }], kcal: 0, protein: null, carbs: null, fat: null, uses: 2, lastUsed: 2, createdAt: 1 }],
-    foodIngredients: [{ id: 'i-1', name: 'Egg', unit: 'egg', kcal: 78, protein: 6, carbs: null, fat: null, createdAt: 1 }],
+    foodIngredients: [{ id: 'i-1', name: 'Egg', unit: 'egg', kcal: 78, protein: 6, carbs: null, fat: null, createdAt: 1, auto: true, lastQty: 2, uses: 3, lastUsed: 5 }],
   },
 };
 
@@ -150,7 +151,7 @@ check(J(after.meta.splits.map((sp) => [sp.id, sp.name, sp.days, sp.types])) === 
   'saved splits kept, with Treadmill in their templates');
 check(!('defaultCardioMinutes' in after.meta.settings), 'the old setting is gone from storage');
 check(J([after.meta.foodLog, after.meta.meals, after.meta.foodIngredients]) === J([V10.meta.foodLog, V10.meta.meals, V10.meta.foodIngredients]), 'food entries, saved meals and ingredients: exactly as they were');
-check(await ev(`import('./js/store.js').then((m) => m.entriesOn('2026-11-16').length === 2 && m.state.meals.length === 1 && m.state.foodIngredients.length === 1)`), '…and the app reads them');
+check(await ev(`import('./js/store.js').then((m) => m.entriesOn('2026-11-16').length === 2 && m.state.meals.length === 1 && m.state.foodIngredients.length === 1 && m.entriesOn('2026-11-16')[0].section === 'breakfast' && m.state.foodIngredients[0].lastQty === 2 && m.foods().length > 40)`), '…and the app reads them (1.23 fields included; the starter foods are there beside them)');
 check(after.sessions[0].exercises.some((e) => e.kind === 'cardio' && e.name === 'Treadmill' && e.cardio.minutes === 20 && e.cardio.done), 'old treadmill minutes became a Treadmill entry');
 
 // ---- 2. A migration whose check fails: rolled back, explained, exportable ----

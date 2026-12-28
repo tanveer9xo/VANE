@@ -23,6 +23,7 @@ import { setVolumeFactor } from './stats.js';
 import {
   DEFAULT_FOOD, normalizeFoodSettings, normalizeFoodLog, normalizeMeals, normalizeIngredients, normalizeEntry, normalizeMeal,
   normalizeIngredient, foodTargets, markUsed, copyEntries, FOOD_LIMITS,
+  foodList, visibleFoods, resetStarters, foodEntry, markFoodUsed, autoFood, relogEntry, mealEntry, mealFromAdded, quickEntry,
 } from './food.js';
 import { liftById } from './programs.js';
 import { syncProgram, patchSession, startFollowing, stopFollowing } from './follow.js';
@@ -581,6 +582,7 @@ export function nutritionEstimate() {
   if (!n.enabled) return null;
   return nutritionTargets(n, { goal: state.profile.goal, heightCm: state.profile.heightCm, thisYear: new Date(`${todayISO()}T12:00:00`).getFullYear() });
 }
+export const isMinorNow = () => isMinor(state.nutrition.birthYear, new Date(`${todayISO()}T12:00:00`).getFullYear());
 /** The food targets: your overrides, else the estimate; none for under-18s (nutrition.js keeps estimates to adults). */
 export function foodTargetsNow() {
   const minor = isMinor(state.nutrition.birthYear, new Date(`${todayISO()}T12:00:00`).getFullYear());
@@ -656,6 +658,96 @@ export async function markMealUsed(id) {
   const m = state.meals.find((x) => x.id === id);
   if (m) await saveMeal(markUsed(m));
 }
+// ---- 1.23: foods (saved ingredients + the starter foods laid over them) and one-tap logging with an exact Undo ----
+/** Every food, starter foods included (hidden ones flagged). */
+export const foods = () => foodList(state.foodIngredients);
+/** The foods you can pick (hidden ones left out). */
+export const pickableFoods = () => visibleFoods(foods());
+export const findFood = (id) => foods().find((f) => f.id === id) ?? null;
+/** Put one stored food record back exactly as it was (null = not stored: a starter food as shipped, or none). */
+async function putFoodRecord(id, rec) {
+  const rest = state.foodIngredients.filter((x) => x.id !== id);
+  const at = state.foodIngredients.findIndex((x) => x.id === id);
+  if (rec) rest.splice(at < 0 ? rest.length : at, 0, rec);
+  state.foodIngredients = rest;
+  await db.setMeta('foodIngredients', state.foodIngredients);
+}
+async function putMealRecord(id, rec) {
+  const at = state.meals.findIndex((x) => x.id === id);
+  if (!rec) state.meals = state.meals.filter((x) => x.id !== id);
+  else if (at >= 0) state.meals = state.meals.map((x) => (x.id === id ? rec : x));
+  else state.meals = [...state.meals, rec];
+  await db.setMeta('meals', state.meals);
+}
+const storedFood = (id) => state.foodIngredients.find((x) => x.id === id) ?? null;
+const storedMeal = (id) => state.meals.find((x) => x.id === id) ?? null;
+/**
+ * Log, then give back an Undo that removes the entry and puts the food or meal it touched back as it was (its use
+ * count, last amount, or an auto-saved food it created). → { entry, undo }
+ */
+async function logWith(date, entry, { foodId = null, mealId = null, food = null, qty = null } = {}) {
+  const prevFood = foodId ? storedFood(foodId) : null;
+  const prevMeal = mealId ? storedMeal(mealId) : null;
+  await addEntry(date, entry);
+  if (foodId) { const f = food ?? findFood(foodId); if (f) await saveIngredient(markFoodUsed(f, qty ?? f.lastQty ?? 1)); }
+  if (mealId) await markMealUsed(mealId);
+  return {
+    entry,
+    undo: async () => {
+      await deleteEntry(date, entry.id);
+      if (foodId) await putFoodRecord(foodId, prevFood);
+      if (mealId && prevMeal) await putMealRecord(mealId, prevMeal);
+    },
+  };
+}
+/** An amount of a saved food (starter foods included). */
+export const logFood = (date, food, qty, section) => logWith(date, foodEntry(food, qty, { section }), { foodId: food.id, food, qty });
+/** Servings of a saved meal. */
+export function logMeal(date, meal, servings = 1, section) {
+  return logWith(date, normalizeEntry({ ...mealEntry(meal, { servings }), section }), { mealId: meal.id });
+}
+/** A past entry again (Recent): the same numbers; its meal or food counts one more use. */
+export function relog(date, entry, section, servings = entry.servings) {
+  const e = relogEntry({ ...entry, servings }, { section });
+  const qty = e.foodId && e.ingredients?.length === 1 ? e.ingredients[0].qty * e.servings : null;
+  return logWith(date, e, { foodId: e.foodId && findFood(e.foodId) ? e.foodId : null, mealId: e.mealId && storedMeal(e.mealId) ? e.mealId : null, qty });
+}
+/**
+ * Quick add / "Create": the typed numbers as an entry; with a name, saved as a food too (auto-saved), so next time it
+ * is two taps. → { entry, food, created, undo }
+ */
+export async function quickLog(date, values, section) {
+  const auto = autoFood(values, foods());
+  const entry = normalizeEntry({ ...quickEntry(values), section, ...(auto ? { foodId: auto.food.id } : {}) });
+  if (!auto) return { ...(await logWith(date, entry)), food: null, created: false };
+  const prev = storedFood(auto.food.id);
+  if (auto.created || auto.updated) await saveIngredient(auto.food);
+  const r = await logWith(date, entry, { foodId: auto.food.id, food: findFood(auto.food.id), qty: values.servings ?? 1 });
+  return { ...r, food: auto.food, created: auto.created, undo: async () => { await r.undo(); await putFoodRecord(auto.food.id, prev); } };
+}
+/** "Save these as a meal" from the entries just added. → the meal */
+export async function saveAddedAsMeal(entries, title) {
+  const m = mealFromAdded(entries, title);
+  if (!m) throw new Error('Nothing to save.');
+  await saveMeal(m);
+  return m;
+}
+/** Hide a food from Foods and search (a starter food keeps its place for "Reset starter foods"). → Undo */
+export async function hideFood(id) {
+  const f = findFood(id);
+  if (!f) return null;
+  const prev = storedFood(id);
+  await saveIngredient({ ...f, hidden: true });
+  return () => putFoodRecord(id, prev);
+}
+/** Starter foods back to how they shipped, hidden ones shown again (your own foods and use counts stay). */
+export async function resetStarterFoods() {
+  state.foodIngredients = resetStarters(state.foodIngredients);
+  await db.setMeta('foodIngredients', state.foodIngredients);
+}
+export const hiddenStarterCount = () => foods().filter((f) => f.starter && f.hidden).length;
+export const changedStarterCount = () => state.foodIngredients.filter((f) => f.starter).length;
+
 export async function saveIngredient(ing) {
   const i = normalizeIngredient(ing);
   if (!i) throw new Error('Give the ingredient a name.');

@@ -5,7 +5,8 @@ import { h, icon, toast, sheet } from '../ui.js';
 import * as store from '../store.js';
 import {
   readQuickAdd, SERVINGS, FOOD_LIMITS, normalizeLine, scaleLine, lineFromIngredient, ingredientFromLine, sumLines, searchFood,
-  readNum, kcalFromMacros, newId, normalizeIngredient, normalizeMeal, mealTotals,
+  readNum, kcalFromMacros, newId, normalizeIngredient, normalizeMeal, mealTotals, SECTIONS, SECTION_LABELS, isWeightUnit, baseQty,
+  qtyStep, qtyPresets, qtyText, perText,
 } from '../food.js';
 import { int, one, po } from './food.js';
 import { todayISO, isValidISODate } from '../dates.js';
@@ -114,14 +115,14 @@ function ingredientPicker() {
   return sheet({
     title: 'Add ingredient',
     build: (close) => {
-      const q = h('input', { type: 'search', id: 'ip-search', class: 'food-text', placeholder: 'Search your ingredients', 'aria-label': 'Search your ingredients', autocomplete: 'off' });
+      const q = h('input', { type: 'search', id: 'ip-search', class: 'food-text', placeholder: 'Search your foods', 'aria-label': 'Search your foods', autocomplete: 'off' });
       const list = h('ul', { class: 'food-list', id: 'ip-list' });
       const draw = () => {
-        const found = searchFood([], store.state.foodIngredients, q.value).ingredients;
-        list.replaceChildren(...found.map((i) => h('li', {}, h('button', {
-          type: 'button', class: 'menu-item', dataset: { ingredient: i.id }, onclick: () => close(lineFromIngredient(i, 1)),
+        const found = searchFood([], store.pickableFoods(), q.value).ingredients;
+        list.replaceChildren(...found.slice(0, 80).map((i) => h('li', {}, h('button', {
+          type: 'button', class: 'menu-item', dataset: { ingredient: i.id }, onclick: () => close(lineFromIngredient(i, baseQty(i))),
         }, h('span', { class: 'row-text' }, h('strong', {}, i.name), h('small', { class: 'num' }, perUnitText(i)))))));
-        if (!found.length) list.append(h('li', { class: 'muted' }, store.state.foodIngredients.length ? 'No match.' : 'No saved ingredients yet.'));
+        if (!found.length) list.append(h('li', { class: 'muted' }, 'No match. Add it as a new ingredient.'));
       };
       q.addEventListener('input', draw);
       draw();
@@ -132,11 +133,8 @@ function ingredientPicker() {
   });
 }
 
-/** "1 egg = 78 kcal, 6 g protein". */
-export function perUnitText(i) {
-  const parts = [po() ? null : `${one.format(i.kcal)} kcal`, i.protein != null ? `${one.format(i.protein)} g protein` : null].filter(Boolean).join(', ');
-  return `1 ${i.unit || 'serving'} = ${parts || 'no numbers'}`;
-}
+/** "1 egg = 78 kcal, 6 g protein", "100 g = 265 kcal, 18 g protein". */
+export const perUnitText = (i) => perText(i, { proteinOnly: po() });
 
 /**
  * A meal: new, edit, "change for this time" before logging (mode 'log'), or a logged meal entry (mode 'entry').
@@ -217,9 +215,9 @@ export function mealSheet({ meal = null, mode = 'new', servings: initialServings
                 const l = normalizeLine(line);
                 if (!l) { toast('Give it a name and a quantity first.'); return; }
                 await store.saveIngredient(ingredientFromLine(l));
-                toast(`${l.name} saved to your ingredients`);
+                toast(`${l.name} saved to your foods`);
               },
-            }, icon('star'), 'Save to ingredients'),
+            }, icon('star'), 'Save to Foods'),
             h('button', {
               type: 'button', class: 'btn small subtle', 'aria-label': `Remove ${line.name || 'ingredient'}`, dataset: { removeLine: String(i) },
               onclick: () => { lines.splice(i, 1); drawLines(); },
@@ -280,20 +278,33 @@ export function mealSheet({ meal = null, mode = 'new', servings: initialServings
   });
 }
 
-/** A saved ingredient: name, unit label and its numbers for ONE unit. → the ingredient | null */
-export function ingredientSheet({ ingredient = null, copy = false } = {}) {
+/**
+ * A saved food: name, unit and its numbers for ONE unit, or for 100 g / 100 ml when the unit is g or ml (stored per
+ * gram), with the usual amount. Starter foods say their numbers are approximate. → the food | null
+ */
+export function foodSheet({ food = null, copy = false } = {}) {
   const proteinOnly = po();
+  const weight = (u) => isWeightUnit(u);
+  const k = food && weight(food.unit) ? 100 : 1;
+  const shownNum = (v) => (v == null ? null : Math.round(v * k * 10) / 10);
   return sheet({
-    title: ingredient && !copy ? 'Edit ingredient' : 'New ingredient',
+    title: food && !copy ? 'Edit food' : 'New food',
     build: (close) => {
-      const name = textField('Name', copy ? `${ingredient.name} (copy)` : ingredient?.name, { id: 'is-name', required: true, placeholder: 'e.g. Egg' });
-      const unit = textField('Unit', ingredient?.unit, { id: 'is-unit', max: FOOD_LIMITS.unit, placeholder: 'egg, roti, 100 g, scoop' });
+      const name = textField('Name', copy ? `${food.name} (copy)` : food?.name, { id: 'is-name', required: true, placeholder: 'e.g. Paneer tikka' });
+      const unit = textField('Unit', food?.unit ?? 'serving', { id: 'is-unit', max: FOOD_LIMITS.unit, placeholder: 'roti, katori, g, ml' });
       const f = {
-        kcal: numField('Calories', ingredient?.kcal, { id: 'is-kcal', unit: 'kcal' }), protein: numField('Protein', ingredient?.protein, { id: 'is-protein', unit: 'g' }),
-        carbs: numField('Carbs', ingredient?.carbs, { id: 'is-carbs', unit: 'g' }), fat: numField('Fat', ingredient?.fat, { id: 'is-fat', unit: 'g' }),
+        kcal: numField('Calories', shownNum(food?.kcal), { id: 'is-kcal', unit: 'kcal' }), protein: numField('Protein', shownNum(food?.protein), { id: 'is-protein', unit: 'g' }),
+        carbs: numField('Carbs', shownNum(food?.carbs), { id: 'is-carbs', unit: 'g' }), fat: numField('Fat', shownNum(food?.fat), { id: 'is-fat', unit: 'g' }),
       };
+      const serving = numField('Usual amount', food?.serving ?? (food && weight(food.unit) ? 100 : null), { id: 'is-serving', unit: '' });
       const per = h('p', { class: 'fine', id: 'is-per' });
-      const paint = () => { per.textContent = `Numbers for 1 ${unit.input.value.trim() || 'unit'}.`; };
+      const paint = () => {
+        const u = unit.input.value.trim();
+        per.textContent = weight(u) ? `Numbers for 100 ${u.toLowerCase()}.` : `Numbers for 1 ${u || 'serving'}.`;
+        serving.wrap.hidden = !weight(u);
+        serving.wrap.querySelector('label .muted')?.replaceChildren(` ${u.toLowerCase()}`);
+      };
+      serving.wrap.querySelector('label').append(h('span', { class: 'muted' }, ''));
       unit.input.addEventListener('input', paint);
       paint();
       const err = h('p', { class: 'food-err', role: 'alert', hidden: true });
@@ -301,24 +312,131 @@ export function ingredientSheet({ ingredient = null, copy = false } = {}) {
         class: 'stack food-form', novalidate: true,
         onsubmit: (e) => {
           e.preventDefault();
-          const vals = Object.fromEntries(Object.entries(f).map(([k, x]) => [k, readNum(x.input.value, k === 'kcal' ? FOOD_LIMITS.kcal : FOOD_LIMITS.macro, 0, 3)]));
+          const u = unit.input.value.trim();
+          const div = weight(u) ? 100 : 1;
+          const vals = Object.fromEntries(Object.entries(f).map(([key, x]) => [key, readNum(x.input.value, key === 'kcal' ? FOOD_LIMITS.kcal * div : FOOD_LIMITS.macro * div, 0, 3)]));
           const bad = Object.entries(vals).find(([, v]) => v === undefined);
-          if (bad) { err.hidden = false; err.textContent = `Calories 0–${int.format(FOOD_LIMITS.kcal)}, protein, carbs and fat 0–${FOOD_LIMITS.macro} g.`; flag(f[bad[0]].input, true); f[bad[0]].input.focus(); return; }
-          const out = normalizeIngredient({ id: ingredient && !copy ? ingredient.id : newId('i'), name: name.input.value, unit: unit.input.value, ...vals, createdAt: ingredient?.createdAt || Date.now() });
-          if (!out) { err.hidden = false; err.textContent = 'Give the ingredient a name.'; flag(name.input, true); name.input.focus(); return; }
+          if (bad) { err.hidden = false; err.textContent = `Calories 0–${int.format(FOOD_LIMITS.kcal)}, protein, carbs and fat 0–${FOOD_LIMITS.macro} g${div === 100 ? ' (for 100 g, up to 100 times that)' : ''}.`; flag(f[bad[0]].input, true); f[bad[0]].input.focus(); return; }
+          const sv = weight(u) ? readNum(serving.input.value, FOOD_LIMITS.qty, 0.01) : null;
+          if (sv === undefined) { err.hidden = false; err.textContent = `The usual amount is 1 to ${FOOD_LIMITS.qty}.`; flag(serving.input, true); return; }
+          const per1 = (v) => (v == null ? null : Math.round((v / div) * 1000) / 1000);
+          const keep = food && !copy ? { uses: food.uses, lastUsed: food.lastUsed, lastQty: weight(u) === weight(food.unit) ? food.lastQty : undefined, auto: food.auto } : {};
+          const out = normalizeIngredient({ ...keep, id: food && !copy ? food.id : newId('i'), name: name.input.value, unit: u, kcal: per1(vals.kcal), protein: per1(vals.protein), carbs: per1(vals.carbs), fat: per1(vals.fat), serving: sv, createdAt: food?.createdAt || Date.now() });
+          if (!out) { err.hidden = false; err.textContent = 'Give the food a name.'; flag(name.input, true); name.input.focus(); return; }
           close(out);
         },
       },
+      food?.starter && !copy ? h('p', { class: 'fine food-approx', id: 'is-approx' }, icon('info'), ' A starter food: approximate, edit to match yours.') : null,
       h('div', { class: 'food-grid' }, name.wrap, unit.wrap), per,
-      h('div', { class: 'food-grid' }, proteinOnly ? null : f.kcal.wrap, f.protein.wrap, f.carbs.wrap, f.fat.wrap),
+      h('div', { class: 'food-grid' }, proteinOnly ? null : f.kcal.wrap, f.protein.wrap, f.carbs.wrap, f.fat.wrap, serving.wrap),
       err,
-      h('button', { class: 'btn primary block', type: 'submit', id: 'is-submit' }, 'Save ingredient'));
+      h('button', { class: 'btn primary block', type: 'submit', id: 'is-submit' }, 'Save food'));
       requestAnimationFrame(() => name.input.focus());
       return form;
     },
   });
 }
+export const ingredientSheet = ({ ingredient, copy } = {}) => foodSheet({ food: ingredient, copy });
 
+/**
+ * An amount control: − and + (half steps for units, 10 g for weight foods), ½–2 presets and a number field.
+ *   food: { unit, serving? } ({ unit: 'serving' } for meals and servings) → { wrap, value(), set(n) }
+ */
+export function qtyControl(food, initial, onChange = () => {}) {
+  const weight = isWeightUnit(food.unit);
+  const step = qtyStep(food);
+  const max = weight ? FOOD_LIMITS.qty : FOOD_LIMITS.servings;
+  const id = fid('qty');
+  let value = initial;
+  const label = weight ? `Amount (${String(food.unit).trim().toLowerCase()})` : food.unit && food.unit !== 'serving' ? `How many (${food.unit})` : 'Servings';
+  const input = h('input', {
+    id, class: 'food-num food-qty-num', type: 'text', inputmode: 'decimal', autocomplete: 'off', enterkeyhint: 'done', value: shown(initial),
+    oninput: () => { const n = readNum(input.value, max, 0.01, 2); flag(input, n === undefined || n === null); if (n) { value = n; paint(); onChange(n); } },
+  });
+  const presets = qtyPresets(food).map((n) => h('button', {
+    type: 'button', class: 'seg-btn', dataset: { qty: String(n) }, onclick: () => set(n),
+  }, weight ? `${one.format(n)}` : { 0.5: '½', 1: '1', 1.5: '1½', 2: '2' }[n / baseQty(food)] ?? one.format(n)));
+  const bump = (d) => set(Math.max(step, Math.min(max, Math.round((value + d) / step) * step)));
+  function set(n) { value = Math.round(n * 100) / 100; input.value = shown(value); flag(input, false); paint(); onChange(value); }
+  function paint() { presets.forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.qty) === value))); }
+  paint();
+  const wrap = h('div', { class: 'food-qty' },
+    h('label', { for: id, class: 'label' }, label),
+    h('div', { class: 'food-stepper' },
+      h('button', { type: 'button', class: 'icon-btn food-step', 'aria-label': `Less, by ${one.format(step)}`, onclick: () => bump(-step), dataset: { step: 'minus' } }, icon('minus')),
+      input,
+      h('button', { type: 'button', class: 'icon-btn food-step', 'aria-label': `More, by ${one.format(step)}`, onclick: () => bump(step), dataset: { step: 'plus' } }, icon('plus'))),
+    h('div', { class: 'seg food-presets', role: 'group', 'aria-label': weight ? 'Usual amounts' : 'Half, one, one and a half or two' }, presets));
+  return { wrap, value: () => { const n = readNum(input.value, max, 0.01, 2); return n || null; }, set, input };
+}
+
+/** Change the amount of a logged food entry. → qty | null */
+export function qtySheet({ title, food, initial }) {
+  return sheet({
+    title,
+    build: (close) => {
+      const total = h('p', { class: 'food-meal-total num', 'aria-live': 'polite' });
+      const paint = (n) => { const l = lineFromIngredient(food, n); total.textContent = [po() ? null : `${int.format(l.kcal)} kcal`, `${one.format(l.protein ?? 0)} g protein`].filter(Boolean).join(', '); };
+      const q = qtyControl(food, initial, paint);
+      paint(initial);
+      requestAnimationFrame(() => { q.input.focus(); q.input.select(); });
+      return h('form', { class: 'stack food-form', novalidate: true, onsubmit: (e) => { e.preventDefault(); const n = q.value(); if (n) close(n); } },
+        q.wrap, total, h('button', { class: 'btn primary block', type: 'submit', id: 'qs-submit' }, 'Save'));
+    },
+  });
+}
+
+/** The section control: Breakfast, Lunch, Snacks, Dinner. → { wrap, value() } */
+export function sectionField(initial, { id = fid('sec'), label = 'Meal' } = {}) {
+  let value = initial;
+  const btns = SECTIONS.map((sec) => h('button', { type: 'button', class: 'seg-btn', dataset: { section: sec }, onclick: () => { value = sec; paint(); } }, SECTION_LABELS[sec]));
+  function paint() { btns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.section === value))); }
+  paint();
+  return {
+    wrap: h('div', { class: 'food-field wide' }, h('span', { class: 'label', id: `${id}-l` }, label),
+      h('div', { class: 'seg food-sections-seg', id, role: 'group', 'aria-labelledby': `${id}-l` }, btns)),
+    value: () => value,
+  };
+}
+
+/** The target, right from the Food screen: set or clear your own (blank = from your profile). → true when saved */
+export function targetSheet() {
+  const f = store.foodSettings();
+  const est = store.nutritionEstimate();
+  const minor = store.isMinorNow?.() ?? false;
+  return sheet({
+    title: 'Daily target',
+    build: (close) => {
+      const kcal = numField('Calories', f.kcal, { id: 'ts-kcal', unit: 'kcal a day', placeholder: est ? int.format(est.calories.target) : '–' });
+      const protein = numField('Protein', f.protein, { id: 'ts-protein', unit: 'g a day', placeholder: est ? `${est.protein.lo}–${est.protein.hi}` : '–' });
+      const err = h('p', { class: 'food-err', role: 'alert', hidden: true });
+      const from = h('p', { class: 'fine', id: 'ts-from' }, est && !minor
+        ? `From your profile: ${int.format(est.calories.target)} kcal, ${est.protein.lo}–${est.protein.hi} g protein. Leave a box blank to use it.`
+        : 'No estimate from your profile yet (Settings → Nutrition). Type your own, or leave it blank.');
+      const read = (x, max) => { const v = x.input.value.trim(); if (!v) return null; const n = Number(v.replace(',', '.')); return Number.isFinite(n) && n >= 1 && n <= max ? Math.round(n) : undefined; };
+      requestAnimationFrame(() => { const i = f.proteinOnly ? protein.input : kcal.input; i.focus(); i.select(); });
+      return h('form', {
+        class: 'stack food-form', novalidate: true,
+        onsubmit: async (e) => {
+          e.preventDefault();
+          const k = f.proteinOnly ? f.kcal : read(kcal, 10000);
+          const p = read(protein, 1000);
+          if (k === undefined || p === undefined) { err.hidden = false; err.textContent = 'Calories 1 to 10,000 kcal, protein 1 to 1,000 g, or leave it blank.'; flag(k === undefined ? kcal.input : protein.input, true); return; }
+          await store.saveFoodSettings({ kcal: k, protein: p });
+          close(true);
+        },
+      },
+      h('div', { class: 'food-grid' }, f.proteinOnly ? null : kcal.wrap, protein.wrap),
+      from, err,
+      h('div', { class: 'food-sheet-actions' },
+        f.kcal != null || f.protein != null ? h('button', {
+          class: 'btn soft', type: 'button', id: 'ts-clear',
+          onclick: async () => { await store.saveFoodSettings({ kcal: null, protein: null }); close(true); },
+        }, 'Use my profile') : null,
+        h('button', { class: 'btn primary', type: 'submit', id: 'ts-save' }, 'Save')));
+    },
+  });
+}
 /** How much: a number (servings or units). → number | null */
 export function amountSheet({ title, label = 'Servings', max = FOOD_LIMITS.servings, initial = 1 }) {
   return sheet({

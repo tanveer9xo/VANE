@@ -3427,25 +3427,27 @@ check(externalRequests.length === 0, `no network calls outside the app${external
   await ev(`import('./js/store.js').then(async (m) => { await m.setBothDumbbells('One-Arm Dumbbell Row', false); return true; })`);
 }
 
-// ---------------- 1.22: food log (off by default; day card, add sheet, saved meals and ingredients, weekly view) ----------------
+// ---------------- 1.23: the food log, redesigned (header band, week strip, quick add, Frequent, sections, the picker, starter foods, charts) ----------------
 {
   await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
   await ev(`import('./js/timer.js').then(t => { t.stopRest(); return true; })`);
   const TOMORROW = '2026-11-21';
+  const YESTERDAY = '2026-11-19';
   const small44 = (root) => ev(`[...document.querySelectorAll(${J(`${root} button, ${root} a[href], ${root} input, ${root} summary, ${root} select`)})].filter(b => b.offsetParent && getComputedStyle(b).visibility !== 'hidden' && b.getBoundingClientRect().height < 44 && !b.closest('.sr-only')).map(b => b.id || b.getAttribute('aria-label') || b.textContent.trim().slice(0, 30))`);
   const noScroll = () => ev('document.documentElement.scrollWidth <= innerWidth');
-  const entries = () => ev(`[...document.querySelectorAll('#food-entries > li')].map(l => [l.querySelector('.food-entry-name').textContent.trim(), l.querySelector('.food-entry-sum').textContent.trim()])`);
+  const sheetFits = () => ev(`(()=>{ const d = document.querySelector('dialog[open]'); return !!d && d.scrollWidth <= d.clientWidth + 1 && d.getBoundingClientRect().right <= innerWidth + 1; })()`);
   const openFood = async (date = TODAY) => { await go('#/'); await go(`#/food/${date}`); await sleep(300); };
-  const fill = async (sel, v) => setValue(sel, v);
-  const closeSheet = async () => { await ev(`document.querySelector('dialog[open]')?.close(); true`); await sleep(250); };
-  /** Tap Undo on the toast that says `re` (toasts queue one at a time, so wait for it). */
+  const closeSheet = async () => { await ev(`document.querySelector('dialog[open]')?.close(); true`); await sleep(300); };
+  const entries = (date = TODAY) => store(`m.entriesOn(${J(date)})`);
+  const quiet = () => ev(`import('./js/ui.js').then(u => { u.clearToasts(); return true; })`);
   const undo = async (re) => {
     check(await waitToast(re, 9000), `an Undo toast: ${re}`);
     await ev(`[...document.querySelectorAll('#toasts .toast')].find(t => !t.hidden && ${re}.test(t.textContent)).querySelector('.toast-btn').click(); true`);
     await sleep(500);
   };
-  /** Drop the toasts before a screenshot (they belong to the action just taken). */
-  const quiet = () => ev(`import('./js/ui.js').then(u => { u.clearToasts(); return true; })`);
+  // Every tap the user makes is counted through here.
+  let taps = 0;
+  const tap = async (sel, wait = 300) => { taps++; await click(sel); await sleep(wait); };
 
   // ---- off by default: nothing food-related anywhere ----
   check((await store('m.state.settings.food.enabled')) === false, 'the food log is off by default');
@@ -3456,277 +3458,305 @@ check(externalRequests.length === 0, `no network calls outside the app${external
   await go('#/progress');
   check(!(await ev(`[...document.querySelectorAll('.progress-view nav a')].some(a => a.textContent === 'Food')`)), 'off: no Food view in Progress');
   await openFood();
-  check(!(await exists('#food-add')) && /food log is off/i.test(await text('main')), 'off: #/food shows only how to turn it on');
+  check(!(await exists('#fq-add')) && /food log is off/i.test(await text('main')), 'off: #/food shows only how to turn it on');
 
-  // ---- on ----
+  // ---- switched on: a fresh start ----
   await go('#/settings/food');
   await click('#fs-on');
-  await sleep(400);
-  check((await store('m.state.settings.food.enabled')) === true && (await exists('#fs-protein-only')) && (await exists('#fs-kcal')), 'switched on: protein only, target overrides');
-  await go(`#/day/${TODAY}`);
-  check(/Nothing logged yet/.test(await text('#food-day-card')), 'the day shows a compact Food card');
-  await click('#food-day-card');
-  await sleep(400);
-  check((await ev('location.hash')) === `#/food/${TODAY}` && (await text('#food-date')).includes('today'), 'it opens the Food screen for that date');
-
-  // ---- quick add: Enter adds; calculated kcal; validation ----
-  await click('#food-add');
   await sleep(300);
-  check(await ev(`document.activeElement?.id === 'fa-kcal' && document.activeElement.inputMode === 'decimal'`), 'add sheet: focus on Calories, a decimal keypad');
-  await fill('#fa-name', 'Banana');
-  await typeInto('#fa-kcal', '105');
-  await fill('#fa-protein', '1.3');
-  await ev(`document.querySelector('#fa-kcal').focus(); true`);
+  check((await store('m.state.settings.food.enabled')) === true && (await exists('#fs-starters')) && !(await exists('#fs-reset-starters')), 'switched on: Starter foods card; nothing to reset yet (so no Reset button)');
+  await go(`#/day/${TODAY}`);
+  check((await text('#food-day-sum')) === 'Log your first meal' && !(await exists('#food-day-chips')) && (await exists('#food-day-add')), 'Day card, nothing logged: “Log your first meal” and a + (no chips yet)');
+  await openFood();
+  check(!(await exists('#food-copy')) && (await ev(`document.querySelectorAll('.food-sec-empty').length`)) === 4, 'empty day: 4 sections each one “+ Add” line; no copy buttons (nothing to copy)');
+  check(/What you log most shows up here/.test(await text('#food-freq')), 'Frequent, empty: says what to do next');
+  check((await text('#food-left')) === '0 kcal eaten' && (await text('#food-target')) === 'Set a calorie target', 'no targets: “0 kcal eaten” and “Set a calorie target”');
+  await quiet();
+  await shot('96-food-screen-empty');
+
+  // ---- a fresh install shows starter foods immediately; the picker opens with the section from the time (09:00) ----
+  await go(`#/day/${TODAY}`);
+  taps = 0;
+  await tap('#food-day-add', 500);
+  check(await ev(`document.querySelector('dialog[open].food-picker') !== null && document.activeElement?.id === 'pick-search'`), 'the Day card + opens the picker, search box focused');
+  check((await ev(`document.querySelector('#pick-sec [aria-pressed=true]').dataset.section`)) === 'breakfast', 'section preselected from the time of day (09:00 → Breakfast)');
+  check((await ev(`document.querySelector('.pick-tabs [aria-pressed=true]').dataset.tab`)) === 'foods' && (await ev(`document.querySelectorAll('#pick-foods .pick-row').length`)) >= 40, 'a fresh install: the Foods tab, with the starter foods already there');
+  check(/approximate, edit to match yours/.test(await text('#pick-body')), 'starter foods are labelled approximate');
+  check(!(await visible('#pick-bar')), 'nothing added yet: no running bar (and no Done/Undo to grey out)');
+  // ---- adding 3 foods: one sheet, 3 taps, Done ----
+  for (const id of ['s-egg', 's-roti', 's-paneer']) await tap(`[data-pick-add="f:${id}"]`, 350);
+  check(/^3 added453 kcal · 27 g protein$/.test(await text('#pick-sum')), `running bar: “${await text('#pick-sum')}”`);
+  check(await ev(`document.activeElement?.dataset?.pickAdd === 'f:s-paneer'`), 'focus stays on the + just tapped (the sheet stays open)');
+  // Undo from the bar
+  await click('[data-pick-add="f:s-banana"]'); await sleep(350);
+  check(/^4 added/.test(await text('#pick-sum')), 'a 4th');
+  await click('#pick-undo'); await sleep(350);
+  check(/^3 added/.test(await text('#pick-sum')) && (await entries()).length === 3, 'Undo in the bar takes the last one back off the day');
+  await quiet();
+  await shot('97-food-picker-added');
+  // "Save these as a meal", named from the section
+  check(await exists('#pick-save') && (await ev(`document.querySelector('#pick-meal-name').value`)) === 'Breakfast', '2 or more added: “Save these 3 as a meal”, name prefilled “Breakfast”');
+  await ev(`document.querySelector('#pick-save').open = true; true`);
+  await click('#pick-save-meal'); await sleep(400);
+  const savedMeal = (await store('m.state.meals')).find((m) => m.title === 'Breakfast');
+  check(savedMeal && savedMeal.ingredients.length === 3 && /Saved as “Breakfast”/.test(await text('#pick-saved')), 'saved as a meal: 3 lines, no separate meal builder needed');
+  await tap('#pick-done', 500);
+  check(taps === 5 && !(await exists('dialog[open]')), `adding 3 foods: open + 3 taps + Done = ${taps} taps`);
+  const e3 = await entries();
+  check(e3.length === 3 && e3.every((e) => e.section === 'breakfast' && e.foodId), 'the 3 entries are in Breakfast, each linked to its food');
+  check(await waitToast(/3 added to Breakfast, saved as Breakfast/), 'toast: “3 added to Breakfast, saved as Breakfast”');
+
+  // ---- logging a saved meal from the Day card: at most 2 taps ----
+  taps = 0;
+  await tap('#food-day-add', 500);
+  check((await ev(`document.querySelector('.pick-tabs [aria-pressed=true]').dataset.tab`)) === 'recent' && (await ev(`document.querySelector('#pick-recent .pick-row').dataset.pick`)) === `r:m:${savedMeal.id}`, 'with history: the picker opens on Recent, the meal just saved at the top');
+  await tap(`[data-pick-add="r:m:${savedMeal.id}"]`, 400);
+  const afterMeal = await entries();
+  check(taps === 2 && afterMeal.length === 4 && afterMeal.at(-1).mealId === savedMeal.id, `a saved meal logged from the Day card in ${taps} taps`);
+  await closeSheet();
+
+  // ---- a brand-new food: name, kcal, protein; then it's in Foods ----
+  await openFood();
+  await click('.food-sec-empty[data-section="dinner"]'); await sleep(500);
+  check((await ev(`document.querySelector('#pick-sec [aria-pressed=true]').dataset.section`)) === 'dinner', 'a section’s + opens the picker with that section');
+  await typeInto('#pick-search', 'paneer tikka');
+  await sleep(300);
+  check((await exists('#pick-none')) && (await exists('#pick-create')) && /Create “paneer tikka”/.test(await text('#pick-create')), 'nothing found: “Create ‘paneer tikka’” with calories and protein');
+  await setValue('#pick-new-kcal', '320');
+  await setValue('#pick-new-protein', '22');
+  await click('#pick-new-add'); await sleep(500);
+  const tikka = (await store('m.foods()')).find((f) => f.name === 'paneer tikka');
+  check(tikka && tikka.auto === true && tikka.kcal === 320 && tikka.protein === 22 && (await entries()).at(-1).section === 'dinner', 'Save and add: logged to Dinner and saved to Foods (auto-saved)');
+  check(await exists(`[data-pick="f:${tikka.id}"]`), '…and it is right there in Foods next time');
+  await closeSheet();
+  // Quick add: Enter adds and keeps the keyboard; with a name it is saved as a food too.
+  await openFood();
+  await ev(`document.querySelector('#fq-more').open = true; true`);
+  await setValue('#fq-name', 'Chai latte');
+  await setValue('#fq-protein', '6');
+  await ev(`document.querySelector('#fq-kcal').focus(); true`);
+  await typeInto('#fq-kcal', '180');
   await pressEnter();
   await sleep(500);
-  check(J(await entries()) === J([['Banana', '105 kcal · 1.3 g protein']]), `Enter adds it (${J(await entries())})`);
-  await click('#food-add');
-  await sleep(300);
-  await fill('#fa-kcal', '6000');
-  await click('#fa-submit');
-  await sleep(200);
-  check((await ev(`!!document.querySelector('dialog[open] #fa-err:not([hidden])')`)) && /0 to 5,000/.test(await text('#fa-err')) && (await ev(`document.activeElement?.id`)) === 'fa-kcal', 'over 5,000 kcal: a clear message, focus back on Calories');
-  await fill('#fa-kcal', '');
-  await fill('#fa-name', 'Shake');
-  await fill('#fa-protein', '25');
-  await ev(`document.querySelector('dialog[open] .food-more').open = true; true`);
-  await fill('#fa-carbs', '5');
-  check(/calculated from protein, carbs and fat: 120 kcal/.test(await text('#fa-calc')), 'kcal blank, macros given: worked out 4/4/9 (120 kcal), said so');
-  await click('#fa-submit');
-  await sleep(500);
-  check((await entries())[1][1] === '120 kcal · 25 g proteincalculated', `marked “calculated” in the list (${(await entries())[1]?.[1]})`);
-  // An Undo toast never has to cover a control: scrolled to the end, everything sits above it (the page keeps a toast slot).
-  await click('#food-add'); await sleep(300); await fill('#fa-name', 'Tea'); await fill('#fa-kcal', '30'); await click('#fa-submit'); await sleep(300);
-  await ev(`window.scrollTo(0, document.documentElement.scrollHeight); true`);
-  await sleep(300);
-  check((await ev(`!![...document.querySelectorAll('#toasts .toast')].find(t => !t.hidden)`)) && (await ev(TOAST_OVER_TEXT)) === '', 'with an Undo toast showing and the page scrolled to the end, no button or text is under it');
-  await undo(/Added Tea/);
-  await ev(`window.scrollTo(0, 0); true`);
-  await quiet();
-  await shot('96-food-day');
+  const chai = (await store('m.foods()')).find((f) => f.name === 'Chai latte');
+  check(chai && (await entries()).at(-1).name === 'Chai latte' && (await entries()).at(-1).section === 'breakfast', 'quick add: Enter adds it (section from the time), with a name it is saved to Foods');
+  check(await ev(`document.activeElement?.id === 'fq-kcal' && document.querySelector('#fq-kcal').value === ''`), 'quick add: the fields clear and focus stays in Calories (keyboard stays up)');
+  await setValue('#fq-kcal', 'abc'); await click('#fq-add'); await sleep(300);
+  check(/Calories must be 0 to 5,000 kcal/.test(await text('#fq-err')) && (await ev(`document.querySelector('#fq-kcal').getAttribute('aria-invalid')`)) === 'true', 'quick add: a bad number says why, in words');
+  await setValue('#fq-kcal', '');
+  await undo(/Added Chai latte/);
+  check(!(await entries()).some((e) => e.name === 'Chai latte') && !(await store('m.foods()')).some((f) => f.name === 'Chai latte'), 'Undo takes the entry back, and the food it auto-saved');
 
-  // ---- targets, protein left, the floor note ----
-  await go('#/settings/food');
-  await fill('#fs-kcal', '2150');
-  await sleep(300);
-  await fill('#fs-protein', '140');
-  await sleep(300);
-  await go(`#/day/${TODAY}`);
-  check((await text('#food-day-sum')) === '225 / 2,150 kcal, protein 26.3 / 140 g', `day card: “${await text('#food-day-sum')}”`);
+  // ---- the header band: targets, kcal left, protein with labelled markers; editing the target in ≤ 2 taps ----
+  await ev(`import('./js/store.js').then(async (m) => { await m.saveNutrition({ enabled: true, sex: 'male', birthYear: 1994, weightKg: 82, activity: 'moderate', heightCm: 178 }); await m.saveProfile({ goal: 'fat_loss', heightCm: 178 }); return true; })`);
+  const tgt = await store('m.foodTargetsNow()');
   await openFood();
-  check((await text('#food-left')) === 'Protein left: 113.7 g' && /225 of 2,150 kcal/.test(await text('#food-bar-kcal')) && (await ev(`document.querySelector('#food-bar-protein [role=progressbar]').getAttribute('aria-valuetext')`)).includes('% of the target'), 'totals as text with bars, and “Protein left: 113.7 g”');
-  check(await ev(`(()=>{ const f = getComputedStyle(document.querySelector('.food-fill')).backgroundColor; return !/rgb\\((2[0-9]{2}), ([0-9]{1,2}), ([0-9]{1,2})\\)/.test(f); })()`), 'neutral colours: the bar fill is not red');
-  await go('#/settings/food');
-  await fill('#fs-kcal', '1000');
-  await sleep(300);
-  check(/under 1,200 kcal/.test((await text('#fs-floor')) ?? '') && !/go lower|eat less/i.test((await text('#fs-floor')) ?? ''), 'a target under 1,200 kcal: a gentle note, never “go lower”');
-  await fill('#fs-kcal', '2150');
-  await sleep(300);
+  const eaten = (await store(`m.entriesOn(${J(TODAY)})`)).reduce((n, e) => n + Math.round(e.kcal * e.servings), 0);
+  check((await text('#food-left')) === `${(tgt.kcal - eaten).toLocaleString('en')} kcal left` && (await text('#food-target')) === `Target ${tgt.kcal.toLocaleString('en')}, edit`, `band: “${await text('#food-left')}”, “${await text('#food-target')}”`);
+  const marks = await ev(`[...document.querySelectorAll('#food-protein .food-mark-label')].map(x => x.textContent)`);
+  check(J(marks) === J([String(tgt.protein.lo), String(tgt.protein.hi)]) && /g to go$/.test(await text('#food-protein-text')), `protein: labelled low and high markers ${J(marks)}, “${await text('#food-protein-text')}”`);
+  check(await ev(`(()=>{ const b = getComputedStyle(document.querySelector('#food-band')).backgroundColor; const a = getComputedStyle(document.querySelector('.btn.primary, .tabbar a[aria-current=page] .tab-pill') ?? document.body).backgroundColor; return b === 'rgb(26, 110, 0)'; })()`), 'the band is in the Food colour (#1A6E00), not a workout day colour');
+  taps = 0;
+  await tap('#food-target', 500);
+  check(new RegExp(`From your profile: ${tgt.kcal.toLocaleString('en')} kcal`).test(await text('#ts-from')), `the target sheet shows “From your profile: ${tgt.kcal.toLocaleString('en')}”`);
+  await setValue('#ts-kcal', '2150');
+  await tap('#ts-save', 500);
+  check(taps === 2 && (await store('m.foodSettings().kcal')) === 2150 && (await text('#food-target')) === 'Target 2,150, edit', `target edited in ${taps} taps`);
+  await click('#food-target'); await sleep(400);
+  await setValue('#ts-kcal', '400'); await click('#ts-save'); await sleep(500);
+  check(/^[\d,]+ kcal over$/.test(await text('#food-left')) && (await exists('#food-band .ring-arc.over')), `over target: neutral “${await text('#food-left')}”, the ring dashed (not colour alone)`);
+  await click('#food-target'); await sleep(400);
+  await setValue('#ts-kcal', '2150'); await click('#ts-save'); await sleep(500);
 
-  // ---- delete with Undo; edit ----
-  await openFood();
-  await click('#food-entries > li:first-child [aria-label="Banana options"]');
-  await sleep(300);
-  await click('#em-delete');
-  await sleep(400);
-  check(J((await entries()).map((e) => e[0])) === J(['Shake']), 'Delete: gone');
-  await undo(/Deleted Banana/);
-  check(J((await entries()).map((e) => e[0])) === J(['Banana', 'Shake']), 'Undo: back in its place');
-  await click('#food-entries > li:first-child .food-entry-main');
-  await sleep(300);
-  check((await ev(`document.querySelector('dialog[open] #fa-kcal')?.value`)) === '105', 'tapping a one-off entry opens it to edit');
-  await fill('#fa-kcal', '110');
-  await click('#fa-submit');
-  await sleep(500);
-  check((await entries())[0][1].startsWith('110 kcal'), 'edited');
+  // ---- this week strip ----
+  check((await ev(`document.querySelectorAll('#food-strip .food-strip-day').length`)) === 7 && (await ev(`document.querySelector('#food-strip [aria-current=date]').dataset.day`)) === TODAY, 'week strip: 7 days, today selected');
+  check((await ev(`document.querySelectorAll('#food-strip .food-strip-day.none').length`)) === 6 && (await exists('#food-strip .food-strip-target')) && /Target 2,150/.test(await text('#food-strip')), 'days not logged as empty outlines; the dashed target line, labelled');
+  const cap = await ev(`Promise.all([import('./js/store.js'), import('./js/food.js')]).then(([m, f]) => f.weekCaption(f.weekStrip(m.state.foodLog, ${J(TODAY)}, { weekStartsOn: m.state.settings.weekStartsOn, today: ${J(TODAY)}, target: 2150 })))`);
+  check((await text('#food-strip-cap')) === cap && /^Avg [\d,]+ kcal, [\d.]+ g protein, 1 of 5 days logged so far$/.test(cap), `caption: “${await text('#food-strip-cap')}”`);
+  check(/Fri 20 Nov, today: [\d,]+ kcal/.test(await ev(`document.querySelector('[data-day="${TODAY}"]').getAttribute('aria-label')`)), 'each day says its numbers (not colour alone)');
+  await click(`[data-day="${YESTERDAY}"]`); await sleep(500);
+  check((await ev('location.hash')) === `#/food/${YESTERDAY}`, 'tap a day to jump to it');
 
-  // ---- saved meal with ingredients ----
-  await click('#food-new-meal');
-  await sleep(300);
-  await fill('#ms-title', 'Egg breakfast');
-  const addLine = async (vals, save = false) => {
-    await click('#ms-add-ing');
-    await sleep(300);
-    await click('#ip-blank');
-    await sleep(400);
-    await ev(`(()=>{ const l = [...document.querySelectorAll('dialog[open] .food-line')].at(-1); const ins = l.querySelectorAll('input'); const v = ${J(vals)};
-      v.forEach((x, i) => { ins[i].value = x; ins[i].dispatchEvent(new Event('input', { bubbles: true })); ins[i].dispatchEvent(new Event('change', { bubbles: true })); }); return true; })()`);
-    if (save) { await ev(`[...document.querySelectorAll('dialog[open] .food-line')].at(-1).querySelector('[data-save-ing]').click(); true`); await sleep(400); }
-  };
-  await addLine(['Egg', '3', 'egg', '234', '18'], true);
-  await addLine(['Roti', '2', 'roti', '240', '7'], true);
-  check((await text('#ms-total')) === 'Total: 474 kcal, 25 g protein', `the meal’s total is the sum of its ingredients (“${await text('#ms-total')}”)`);
-  await ev(`(()=>{ const q = document.querySelector('dialog[open] .food-line .food-num'); q.value = '2'; q.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-  await sleep(200);
-  check((await text('#ms-total')) === 'Total: 396 kcal, 19 g protein', `a new quantity scales that line (2 eggs: 156 kcal, 12 g), and the total follows (“${await text('#ms-total')}”)`);
-  await ev(`(()=>{ const q = document.querySelector('dialog[open] .food-line .food-num'); q.value = '3'; q.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-  await sleep(200);
-  await quiet();
-  await shot('97-food-meal-sheet');
-  await click('#ms-submit');
-  await sleep(500);
-  const meal = (await store('m.state.meals')).find((x) => x.title === 'Egg breakfast');
-  check(meal && meal.ingredients.length === 2, 'saved with its 2 ingredients');
-  check(J((await store('m.state.foodIngredients')).map((i) => [i.name, i.unit, i.kcal, i.protein])) === J([['Egg', 'egg', 78, 6], ['Roti', 'roti', 120, 3.5]]), 'Save to ingredients: per-unit numbers (1 egg = 78 kcal, 6 g)');
-  // One tap logs 1 serving; expand shows the lines.
-  await click(`[data-meal="${meal.id}"] .food-entry-main`);
-  await sleep(500);
-  const last = await entries();
-  check(J(last.at(-1)) === J(['Egg breakfast', '474 kcal · 25 g protein']), 'one tap logs the meal: its title and totals');
-  await ev(`[...document.querySelectorAll('#food-entries > li')].at(-1).querySelector('.food-entry-main').click(); true`);
-  await sleep(300);
-  check(J(await ev(`[...[...document.querySelectorAll('#food-entries > li')].at(-1).querySelectorAll('.food-lines-view li')].map(l => l.textContent)`)) === J(['3 egg Egg, 234 kcal, 18 g protein', '2 roti Roti, 240 kcal, 7 g protein'])
-    && (await ev(`[...document.querySelectorAll('#food-entries > li')].at(-1).querySelector('.food-entry-main').getAttribute('aria-expanded')`)) === 'true', 'tapping it expands its ingredient lines');
-  await quiet();
-  await shot('98-food-expanded');
-  // Change for this time only.
-  await click(`[data-meal="${meal.id}"] [aria-label="Egg breakfast options"]`);
-  await sleep(300);
-  await click('#mm-tweak');
-  await sleep(400);
-  await ev(`[...document.querySelectorAll('dialog[open] [data-remove-line]')].at(-1).click(); true`);
-  await sleep(200);
-  await click('#ms-submit');
-  await sleep(500);
-  check(J((await entries()).at(-1)) === J(['Egg breakfast', '234 kcal · 18 g protein']), 'changed for this time: logged without the roti');
-  check((await store(`m.state.meals.find(x => x.id === ${J(meal.id)}).ingredients.length`)) === 2, '…and the saved meal still has both');
-  // Edit the saved meal: past entries keep their snapshot.
-  await click(`[data-meal="${meal.id}"] [aria-label="Egg breakfast options"]`);
-  await sleep(300);
-  await click('#mm-edit');
-  await sleep(400);
-  await fill('#ms-title', 'Big breakfast');
-  await click('#ms-submit');
-  await sleep(500);
-  check(J((await entries()).slice(-2).map((e) => e[0])) === J(['Egg breakfast', 'Egg breakfast']) && (await store(`m.state.meals.find(x => x.id === ${J(meal.id)}).title`)) === 'Big breakfast', 'editing the saved meal never changes what you logged');
-  // Delete the saved meal: entries stay; Undo brings it back.
-  await click(`[data-meal="${meal.id}"] [aria-label="Big breakfast options"]`);
-  await sleep(300);
-  await click('#mm-delete');
-  await sleep(300);
-  await click('dialog[open] button[value=ok]');
-  await sleep(500);
-  check(!(await exists(`[data-meal="${meal.id}"]`)) && (await entries()).length === 4, 'deleting the saved meal leaves the logged entries');
-  await undo(/Deleted Big breakfast/);
-  check(await exists(`[data-meal="${meal.id}"]`), 'Undo brings the meal back');
-  // Most used first.
-  check((await ev(`document.querySelector('#food-meals > li').dataset.meal`)) === meal.id, 'meals: most used first');
-
-  // ---- saved ingredients and search ----
-  await ev(`[...document.querySelectorAll('.food-saved .seg-btn')].find(b => b.textContent.startsWith('Ingredients')).click(); true`);
-  await sleep(300);
-  check(J(await ev(`[...document.querySelectorAll('#food-ings .food-entry-sum')].map(x => x.textContent)`)) === J(['1 egg = 78 kcal, 6 g protein', '1 roti = 120 kcal, 3.5 g protein']), 'Ingredients: per-unit numbers');
-  await click('#food-ings [data-ing] .food-entry-main');
-  await sleep(500);
-  check(J((await entries()).at(-1)) === J(['Egg', '78 kcal · 6 g protein']), 'one tap logs 1 egg');
-  await typeInto('#food-search', 'egg');
-  await sleep(400);
-  check((await ev(`document.querySelectorAll('#food-meals > li').length`)) === 1 && (await ev(`document.querySelectorAll('#food-ings > li').length`)) === 1, 'search: the meal (by its ingredient) and the ingredient');
-  await setValue('#food-search', '');
-  await sleep(300);
-
-  // ---- save as a meal from quick add ----
-  await click('#food-add');
-  await sleep(300);
-  await fill('#fa-name', 'Paneer wrap');
-  await fill('#fa-kcal', '520');
-  await fill('#fa-protein', '28');
-  await click('#fa-meal');
-  await click('#fa-submit');
-  await sleep(500);
-  check((await store('m.state.meals.map(m => m.title)')).includes('Paneer wrap'), '“Save as a meal” keeps it in your meals');
-
-  // ---- copy yesterday, copy this day to ----
+  // ---- copy: only when there is something to copy ----
+  check((await exists('#food-copy-y')) === false && (await exists('#food-copy-to')) === false, 'yesterday (empty) with an empty day before it: no copy buttons');
   await openFood(TOMORROW);
-  check((await entries()).length === 0, 'tomorrow: nothing yet');
-  await click('#food-copy-y');
-  await sleep(500);
-  const todayCount = (await store(`m.entriesOn(${J(TODAY)}).length`));
-  check((await entries()).length === todayCount, `Copy yesterday: ${todayCount} entries copied`);
-  await undo(/^Copied \d+ from/);
-  check((await store(`m.entriesOn(${J(TOMORROW)}).length`)) === 0, '…and Undo takes them away');
-  await openFood();
-  await click('#food-copy-to');
-  await sleep(300);
-  await setValue('#fd-date', '2026-11-25');
-  await click('#fd-submit');
-  await sleep(500);
-  check((await store('m.entriesOn("2026-11-25").length')) === todayCount, 'Copy this day to… another date');
+  check((await exists('#food-copy-y')) && !(await exists('#food-copy-to')), 'the day after a logged day: “Copy yesterday” only');
+  await click('#food-copy-y'); await sleep(500);
+  check((await entries(TOMORROW)).length === (await entries()).length && (await exists('#food-copy-to')), 'copied; now “Copy day to…” shows too');
+  await undo(/Copied \d+ from/);
+  check((await entries(TOMORROW)).length === 0, 'Undo removes the copies');
 
-  // ---- protein only ----
-  await go('#/settings/food');
-  await click('#fs-protein-only');
-  await sleep(300);
-  await go(`#/day/${TODAY}`);
-  check(/^Protein [\d.]+ \/ 140 g$/.test(await text('#food-day-sum')), `protein only: the day card (“${await text('#food-day-sum')}”)`);
+  // ---- Frequent chips ----
   await openFood();
-  check(!(await exists('#food-bar-kcal')) && !/kcal/.test(await text('#food-entries')) && !(await exists('#food-floor')), 'protein only: no calorie numbers on the Food screen');
-  await click('#food-add');
-  await sleep(300);
-  check(!(await exists('dialog[open] #fa-kcal')) && (await ev(`document.activeElement?.id`)) === 'fa-protein', 'protein only: the add sheet asks for protein');
+  const chips = await ev(`[...document.querySelectorAll('#food-chips .food-chip-main')].map(b => b.dataset.chip)`);
+  check(chips.length >= 3 && chips.includes(`meal:${savedMeal.id}`), `Frequent: the most used foods and meals (${chips.length})`);
+  const before = (await entries()).length;
+  await click(`[data-chip="food:s-egg"]`); await sleep(500);
+  check((await entries()).length === before + 1 && (await entries()).at(-1).foodId === 's-egg', 'one tap on a chip logs 1 serving');
+  await undo(/Logged Egg \(boiled\)/);
+  await click(`[data-chip-amt="food:s-roti"]`); await sleep(400);
+  check((await ev(`document.querySelectorAll('dialog[open] [data-mult]').length`)) === 4 && /½|0.5/.test(await text('dialog[open]')), 'the chip’s arrow: ½, 1, 1½ or 2');
+  await click('dialog[open] [data-mult="2"]'); await sleep(500);
+  const roti2 = (await entries()).at(-1);
+  check(roti2.foodId === 's-roti' && roti2.ingredients[0].qty === 2 && roti2.kcal === 220, 'chip ×2: 2 roti, 220 kcal');
+  check((await store('m.findFood("s-roti").lastQty')) === 2, 'the amount is remembered for that food');
+  // Long press opens the same choice.
+  await ev(`(()=>{ const b = document.querySelector('[data-chip="food:s-paneer"]'); b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); return true; })()`);
+  await sleep(800);
+  check(await exists('dialog[open] [data-mult]'), 'a long press on a chip opens the amounts');
+  await closeSheet();
+
+  // ---- the day by section: grouped, subtotals, expand, edit amount, move, delete with Undo ----
+  await openFood();
+  const secs = await ev(`[...document.querySelectorAll('#food-entries > .food-sec')].map(s => s.dataset.section)`);
+  check(J(secs) === J(['breakfast', 'dinner']) && (await ev(`document.querySelectorAll('#food-entries > .food-sec-empty').length`)) === 2, `sections with food (${J(secs)}); the empty ones collapse to “+ Add”`);
+  check(/kcal · [\d.]+ g protein/.test(await text('[data-section="breakfast"] .food-sec-total')), `each section has its subtotal (“${await text('[data-section="breakfast"] .food-sec-total')}”)`);
+  const mealEntryEl = `[data-entry="${afterMeal.at(-1).id}"] .food-entry-main`;
+  await click(mealEntryEl); await sleep(300);
+  check((await ev(`document.querySelectorAll('[data-entry="${afterMeal.at(-1).id}"] .food-lines-view li').length`)) === 3, 'a meal entry expands to its ingredients');
+  await click(`[data-entry="${e3[2].id}"] .food-entry-main`); await sleep(400);
+  check(/Amount \(g\)/.test(await text('dialog[open]')) && (await ev(`document.querySelector('dialog[open] .food-qty-num').value`)) === '100', 'a food entry opens its amount: grams for paneer');
+  await click('dialog[open] [data-qty="150"]'); await click('#qs-submit'); await sleep(500);
+  check((await entries()).find((e) => e.id === e3[2].id).kcal === 397.5, 'paneer 150 g: 397.5 kcal');
+  await click(`[data-entry="${e3[0].id}"] [aria-label="Egg (boiled) options"]`); await sleep(400);
+  await click('#em-move [data-move-to="lunch"]'); await sleep(500);
+  check((await entries()).find((e) => e.id === e3[0].id).section === 'lunch' && (await exists('#food-entries > .food-sec[data-section="lunch"]')), 'Move to Lunch');
+  await quiet();
+  await shot('98-food-screen-entries');
+  await click(`[data-entry="${e3[0].id}"] [aria-label="Egg (boiled) options"]`); await sleep(400);
+  await click('#em-delete'); await sleep(400);
+  check(!(await entries()).some((e) => e.id === e3[0].id), 'deleted');
+  await undo(/Deleted Egg/);
+  check((await entries()).some((e) => e.id === e3[0].id), 'Undo brings it back');
+
+  // ---- starter foods: edit, hide, reset ----
+  await click('[data-section-add="breakfast"]'); await sleep(500);
+  await click('[data-tab="foods"]'); await sleep(200);
+  await click('[data-pick-open="f:s-dal"]'); await sleep(400);
+  check(/1 katori = 150 kcal, 8 g protein · approximate/.test(await text('#pick-detail')) && (await ev(`document.querySelector('#pick-detail .food-qty-num').value`)) === '1', 'a starter food’s detail: its numbers, “approximate”, a half-step amount');
+  await click('#pick-detail [data-step="plus"]'); await sleep(150);
+  check((await ev(`document.querySelector('#pick-detail .food-qty-num').value`)) === '1.5' && /225 kcal/.test(await text('#pick-total')), 'the stepper moves in halves (1.5 katori, 225 kcal)');
+  await click('#pick-edit-food'); await sleep(400);
+  check(await exists('#is-approx'), 'editing a starter food says it is approximate');
+  await setValue('#is-kcal', '180'); await click('#is-submit'); await sleep(500);
+  check((await store('m.findFood("s-dal")')).kcal === 180 && (await store('m.findFood("s-dal")')).starter === true, 'your edit is kept as your copy of the starter food');
+  await click('#pick-hide-food'); await sleep(400);
+  check(!(await exists('[data-pick="f:s-dal"]')) && (await store('m.findFood("s-dal").hidden')) === true, 'Hide: gone from Foods');
   await closeSheet();
   await go('#/settings/food');
-  await click('#fs-protein-only');
-  await sleep(300);
+  check(/1 hidden/.test(await text('#fs-sf-state')) && (await exists('#fs-reset-starters')), `Settings: “${await text('#fs-sf-state')}” and Reset starter foods`);
+  await click('#fs-reset-starters'); await sleep(400);
+  await clickText('dialog[open] button', 'Reset'); await sleep(500);
+  const dal = await store('m.findFood("s-dal")');
+  check(dal.kcal === 150 && !dal.hidden, 'Reset: back to 150 kcal and shown again');
+  check((await store('m.foods()')).some((f) => f.name === 'paneer tikka'), 'your own foods stay');
 
-  // ---- Progress → Food ----
+  // ---- the Day card: rings with numbers, “g protein to go”, + ----
+  await go(`#/day/${TODAY}`);
+  check((await ev(`document.querySelectorAll('#food-day-card .food-card-ring').length`)) === 2 && /^\d[\d,]* of 2,150 kcal · [\d.]+ of \d+ g protein$/.test(await text('#food-day-sum')), `Day card: two rings, “${await text('#food-day-sum')}”`);
+  check(/g protein to go$|Protein target reached/.test(await text('#food-day-left')), `sub-line: “${await text('#food-day-left')}”`);
+  check(/Add food to Breakfast/.test(await ev(`document.querySelector('#food-day-add').getAttribute('aria-label')`)), 'the + says where it adds');
+  await quiet();
+  await shot('99-food-day-card');
+  await click('#food-day-open'); await sleep(400);
+  check((await ev('location.hash')) === `#/food/${TODAY}`, 'the card body opens the Food screen');
+  await go(`#/day/${TOMORROW}`);
+  check((await text('#food-day-sum')) === 'Log your first meal' && (await ev(`document.querySelectorAll('#food-day-chips .food-chip').length`)) === 3, 'another day, empty: “Log your first meal” and 3 frequent chips');
+  await click('#food-day-chips .food-chip-main'); await sleep(500);
+  check((await entries(TOMORROW)).length === 1 && !(await exists('#food-day-chips')), 'a chip on the Day card logs in one tap; the card updates');
+  await undo(/Logged/);
+
+  // ---- Progress → Food: Week / Month, charts with tooltips and a table ----
+  await ev(`import('./js/store.js').then(async (m) => { for (const [d, w] of [['2026-11-14', 82.4], ['2026-11-16', 82.0], ['2026-11-18', 81.8], ['2026-11-20', 81.5]]) await m.saveBodyEntry({ date: d, weight: w }); return true; })`);
   await go('#/progress/~food');
-  await sleep(500);
+  await sleep(700);
   check(await ev(`[...document.querySelectorAll('.progress-view nav a')].some(a => a.textContent === 'Food' && a.getAttribute('aria-current') === 'page')`), 'Progress → Food');
-  check(/^1 of 5 days so far logged/.test(await text('#fw-logged')) && /^Average /.test(await text('#fw-avg')), `this week over logged days only (“${await text('#fw-logged')}”)`);
-  check((await ev(`document.querySelectorAll('.day-bars svg rect.bar-done').length`)) >= 2 && (await ev(`document.querySelectorAll('.day-bars').length`)) === 2, 'daily calorie and protein bars, last 4 weeks');
-  await ev(`document.querySelector('.day-bars').closest('.chart-block').querySelector('.table-toggle').click(); true`);
+  check((await ev(`document.querySelector('[data-range="week"]').getAttribute('aria-pressed')`)) === 'true' && /Last 7 days/.test(await text('#food-sum')) && /1 of 7/.test(await text('#fsum-logged')), 'Week: the last 7 days, “1 of 7 days logged”');
+  check(await ev(`['kcal','protein','weight','dots'].every(p => document.querySelector('#food-chart [data-panel="' + p + '"] svg'))`), 'four stacked panels: calories, protein, bodyweight, days logged (one date axis)');
+  check(/Target 2,150 kcal/.test(await ev(`document.querySelector('[data-panel=kcal] svg').textContent`)) && (await exists('[data-panel=kcal] .fc-avg')) && (await exists('[data-panel=protein] .fc-band')) && /Target \d+ g–\d+ g/.test(await ev(`document.querySelector('[data-panel=protein] svg').textContent`)), 'labelled target line, 7-day average line, labelled protein band');
+  check((await ev(`document.querySelectorAll('[data-panel=dots] .fc-dot').length`)) === 7 && (await ev(`document.querySelectorAll('[data-panel=dots] .fc-dot.off').length`)) === 6, 'days logged: 7 dots, 6 not logged (outlined)');
+  await ev(`(()=>{ const svg = document.querySelector('[data-panel=kcal] svg'); const r = svg.getBoundingClientRect(); svg.dispatchEvent(new PointerEvent('pointerdown', { clientX: r.right - 8, clientY: r.top + 40, bubbles: true })); return true; })()`);
   await sleep(200);
-  check(/Not logged/.test(await ev(`document.querySelector('.chart-block .data-table').textContent`)), 'View as table: every day, “Not logged” where nothing was');
-  check((await exists('#food-weight')) && (await exists('#food-cut')) && /A guide/.test(await text('#food-cut')), 'bodyweight from the Body log, and the cut check labelled as a guide');
-  check(/weekly change shows once|This week: /.test(await text('#fwt-change')), `bodyweight change only with enough weigh-ins (“${await text('#fwt-change')}”)`);
+  check(/^20 Nov|^Today|^Fri/.test(await text('#fc-readout')) || /kcal/.test(await text('#fc-readout')), `tap a day: “${await text('#fc-readout')}”`);
+  check(/bodyweight avg/.test(await text('#fc-readout')), 'the readout reads every panel for that day');
+  await click('#food-charts .table-toggle'); await sleep(300);
+  check((await ev(`document.querySelectorAll('#food-chart-table tbody tr').length`)) === 7 && /Not logged/.test(await text('#food-chart-table')), 'View as table: every day, “Not logged” where nothing was');
+  await click('#food-charts .table-toggle'); await sleep(300);
+  await quiet();
+  await shot('100-food-progress');
+  await click('[data-range="month"]'); await sleep(600);
+  check(/Last 30 days/.test(await text('#food-sum')) && (await ev(`document.querySelectorAll('[data-panel=dots] .fc-dot').length`)) === 30, 'Month: 30 days');
+  await click('#food-charts .table-toggle'); await sleep(300);
+  check((await ev(`document.querySelectorAll('#food-chart-table tbody tr').length`)) === 30, 'the month table has 30 rows');
+  await click('#food-charts .table-toggle'); await sleep(300);
+  check((await exists('#food-cut')) && /A guide/.test(await text('#food-cut')) && (await exists('#fcut-wait')), 'the cut check, labelled as a guide, says what it still needs');
+  await click('[data-range="week"]'); await sleep(400);
 
-  // ---- every width ----
-  for (const width of [320, 360, 412]) {
-    await send('Emulation.setDeviceMetricsOverride', { width, height: 780, deviceScaleFactor: 2, mobile: true });
+  // ---- protein-only mode ----
+  await go('#/settings/food');
+  await click('#fs-protein-only'); await sleep(300);
+  await openFood();
+  check(/g protein to go$|Protein target reached/.test(await text('#food-left')) && !/kcal/.test(await text('#food-band')) && !/kcal/.test(await text('#food-strip')) && (await ev(`document.querySelector('#fq-kcal-f').hidden`)), 'protein only: no calorie numbers in the band, strip or quick add');
+  await click('[data-section-add="breakfast"]'); await sleep(500);
+  check(!/kcal/.test(await text('#pick-body')), 'protein only: the picker shows protein only');
+  await closeSheet();
+  await go('#/settings/food');
+  await click('#fs-protein-only'); await sleep(300);
+
+  // ---- every width (and a wide window): no sideways scroll, 44 px targets, toasts never over controls ----
+  for (const [width, mobile] of [[320, true], [360, true], [412, true], [1200, false]]) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height: mobile ? 780 : 900, deviceScaleFactor: mobile ? 2 : 1, mobile });
     await openFood();
     check((await noScroll()) && !(await overflowing()).length, `${width} px Food screen: no horizontal scroll`);
     const sm = await small44('.food-view');
-    check(!sm.length, `${width} px Food screen: every control ≥ 44 px${sm.length ? ` (${J(sm)})` : ''}`);
+    check(!sm.length, `${width} px Food screen: every control ≥ 44 px tall${sm.length ? ` (${J(sm)})` : ''}`);
+    const narrow = await ev(`[...document.querySelectorAll('.food-view button, .food-view a[href]')].filter(b => b.offsetParent && b.getBoundingClientRect().width < 44 && !b.classList.contains('food-strip-day')).map(b => b.id || b.getAttribute('aria-label') || b.textContent.trim().slice(0, 20))`);
+    check(!narrow.length, `${width} px Food screen: every control ≥ 44 px wide (the week strip’s day columns excepted)${narrow.length ? ` (${J(narrow)})` : ''}`);
+    const stripW = await ev(`Math.min(...[...document.querySelectorAll('.food-strip-day')].map(b => b.getBoundingClientRect().width))`);
+    check(stripW >= (width >= 360 ? 44 : 39), `${width} px week strip: day columns ${stripW.toFixed(1)} px wide (44 px from 360 px; at least 39 px at 320 px)`);
+    check(await ev(`document.querySelector('.food-view').getBoundingClientRect().width <= 640 + 1`), `${width} px: the same container width as the other screens`);
     await quiet();
-    await shot(`99-food-${width}`);
-    await ev(`document.querySelector('.food-saved').scrollIntoView({ block: 'start' }); true`);
-    await sleep(200);
+    await shot(`101-food-${width}`);
+    // A toast from logging, with the page scrolled to the end: nothing sits under it.
+    await click('#food-chips .food-chip-main'); await sleep(300);
+    await ev('window.scrollTo(0, document.documentElement.scrollHeight); true'); await sleep(300);
+    const under = await ev(TOAST_OVER_TEXT);
+    check(under === '', `${width} px: the toast covers no control or text, scrolled to the end${under ? ` (“${under}”)` : ''}`);
+    await undo(/Logged/);
+    await click('[data-section-add="breakfast"]'); await sleep(500);
+    await click('[data-tab="foods"]'); await sleep(200);
+    await click('[data-pick-add="f:s-apple"]'); await sleep(300);
+    await click('[data-pick-add="f:s-idli"]'); await sleep(300);
+    const smP = await small44('dialog[open]');
+    check((await sheetFits()) && (await noScroll()) && !smP.length, `${width} px picker: fits, controls ≥ 44 px${smP.length ? ` (${J(smP)})` : ''}`);
+    check(await ev(`(()=>{ const b = document.querySelector('#pick-bar').getBoundingClientRect(); const d = document.querySelector('dialog[open]').getBoundingClientRect(); return b.bottom <= d.bottom + 1 && b.bottom >= d.bottom - 40; })()`), `${width} px picker: the running bar sits at the bottom`);
     await quiet();
-    await shot(`100-food-saved-${width}`);
-    await click('#food-add');
-    await sleep(300);
-    await ev(`document.querySelector('dialog[open] .food-more').open = true; true`);
-    const smS = await small44('dialog[open]');
-    check((await noScroll()) && !smS.length, `${width} px add sheet: fits, controls ≥ 44 px${smS.length ? ` (${J(smS)})` : ''}`);
-    await quiet();
-    await shot(`101-food-add-${width}`);
+    await shot(`102-food-picker-${width}`);
+    await click('#pick-undo'); await sleep(300); await click('#pick-undo'); await sleep(300);
     await closeSheet();
-    await click(`[data-meal="${meal.id}"] [aria-label="Big breakfast options"]`);
-    await sleep(300);
-    await click('#mm-edit');
-    await sleep(400);
-    const smM = await small44('dialog[open]');
-    check(!(await ev(`document.querySelector('dialog[open]').scrollWidth > document.querySelector('dialog[open]').clientWidth + 1`)) && !smM.length, `${width} px meal sheet: fits, controls ≥ 44 px${smM.length ? ` (${J(smM)})` : ''}`);
-    await quiet();
-    await shot(`102-food-meal-${width}`);
-    await closeSheet();
-    await go('#/progress/~food');
-    await sleep(500);
-    // The Progress tab bar scrolls sideways by itself (its off-screen tabs are meant to be off screen); nothing else may.
-    const out = await ev(`[...document.querySelectorAll('main *')].filter(e => !e.closest('.seg-scroll')).filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.right > innerWidth + 1 || r.left < -1); }).slice(0, 3).map(e => e.className || e.tagName)`);
-    check((await noScroll()) && !out.length, `${width} px Progress → Food: no horizontal scroll${out.length ? ` (${J(out)})` : ''}`);
-    await quiet();
-    await shot(`103-food-week-${width}`);
     await go(`#/day/${TODAY}`);
-    await sleep(300);
-    check((await noScroll()) && (await ev(`document.querySelector('#food-day-card').getBoundingClientRect().height >= 44`)), `${width} px day card fits`);
+    check((await noScroll()) && !(await small44('#food-day-card')).length, `${width} px Day card: fits, controls ≥ 44 px`);
+    await go('#/progress/~food');
+    await sleep(600);
+    // The Progress tab bar scrolls sideways by itself (its off-screen tabs are meant to be off screen); nothing else may.
+    const out = await ev(`[...document.querySelectorAll('main *')].filter(e => !e.closest('.seg-scroll')).filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.right > innerWidth + 1 || r.left < -1); }).slice(0, 3).map(e => e.className?.baseVal ?? e.className ?? e.tagName)`);
+    check((await noScroll()) && !out.length && (await exists('#food-chart .table-toggle, #food-charts .table-toggle')), `${width} px Progress → Food: no horizontal scroll, the table toggle there${out.length ? ` (${J(out)})` : ''}`);
+    await quiet();
+    await shot(`103-food-progress-${width}`);
   }
   await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
 
-  // ---- backups ----
+  // ---- reduced motion: the sheet does not animate ----
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: THEME }, { name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await openFood();
+  await click('[data-section-add="breakfast"]'); await sleep(400);
+  check((await ev(`getComputedStyle(document.querySelector('dialog[open]')).animationName`)) === 'none', 'reduced motion: the picker opens without animating');
+  await closeSheet();
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: THEME }] });
+
+  // ---- backups: everything round-trips (1.23 fields included) ----
   const exp = await store('m.exportPayload()');
-  check(Object.keys(exp.foodLog).length >= 2 && exp.meals.length >= 2 && exp.foodIngredients.length === 2 && exp.settings.food.enabled === true, 'JSON export: entries, saved meals, ingredients and Food settings');
+  check(Object.values(exp.foodLog).flat().every((e) => e.section) && exp.foodIngredients.some((f) => f.auto) && exp.meals.some((m) => m.title === 'Breakfast'), 'JSON export: sections on entries, auto-saved foods, the saved meal');
   const back = await ev(`import('./js/model.js').then(m => { const b = m.migrateBackup(JSON.parse(${J(JSON.stringify(exp))}), ${J(TODAY)}); return JSON.stringify([b.foodLog, b.meals, b.foodIngredients, b.settings.food]); })`);
   check(back === J([exp.foodLog, exp.meals, exp.foodIngredients, exp.settings.food]), 'import reads it all back exactly');
   const csv = await ev(`Promise.all([import('./js/store.js'), import('./js/food.js')]).then(([m, f]) => JSON.stringify(f.foodRows(m.state.foodLog, m.state.meals).length))`);

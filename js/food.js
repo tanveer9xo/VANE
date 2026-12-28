@@ -14,7 +14,11 @@
 // ingredient later never changes it. kcal left blank with macros given is worked out as 4/4/9 and marked "calculated".
 import { addDays, startOfWeek, isValidISODate } from './dates.js';
 import { movingAverage } from './body.js';
+import { STARTER_FOODS, STARTER_IDS } from './starterfoods.js';
 
+// 1.23: the day's meal sections. An entry's own section wins; one without (1.22 data) goes by the time it was logged.
+export const SECTIONS = ['breakfast', 'lunch', 'snacks', 'dinner'];
+export const SECTION_LABELS = { breakfast: 'Breakfast', lunch: 'Lunch', snacks: 'Snacks', dinner: 'Dinner' };
 export const FOOD_LIMITS = { name: 60, kcal: 5000, macro: 500, ingredients: 30, servings: 20, qty: 1000, entriesPerDay: 100, days: 5000, meals: 500, savedIngredients: 1000, unit: 20 };
 export const SERVINGS = [0.5, 1, 1.5, 2];
 export const DEFAULT_FOOD = { enabled: false, proteinOnly: false, kcal: null, protein: null };
@@ -130,11 +134,21 @@ export function normalizeMeal(raw) {
 export function normalizeIngredient(raw) {
   const name = text(raw?.name);
   if (!name || !idOk(raw?.id) || RESERVED.has(raw.id)) return null;
+  const lastQty = num(raw.lastQty, FOOD_LIMITS.qty, 0.01, 2);
+  const serving = num(raw.serving, FOOD_LIMITS.qty, 0.01, 2);
   return {
     // Per one unit, to 3 decimals (a gram of rice is 1.3 kcal, 0.027 g protein)
     id: raw.id, name, unit: text(raw.unit, FOOD_LIMITS.unit), kcal: num(raw.kcal, FOOD_LIMITS.kcal, 0, 3) ?? 0,
     protein: num(raw.protein, FOOD_LIMITS.macro, 0, 3), carbs: num(raw.carbs, FOOD_LIMITS.macro, 0, 3), fat: num(raw.fat, FOOD_LIMITS.macro, 0, 3),
     createdAt: Number.isFinite(raw.createdAt) && raw.createdAt > 0 ? raw.createdAt : 0,
+    // 1.23, all optional (left out when unset, so 1.22 records read back unchanged):
+    ...(STARTER_IDS.has(raw.id) ? { starter: true } : {}), // one of the starter foods (your copy of it)
+    ...(raw.hidden === true ? { hidden: true } : {}), // hidden from Foods and search
+    ...(raw.auto === true ? { auto: true } : {}), // saved by logging it (quick add or "Create"), not in the editor
+    ...(serving && serving > 0 ? { serving } : {}), // the usual amount of a weight food (g or ml)
+    ...(lastQty && lastQty > 0 ? { lastQty } : {}), // the amount you logged last time
+    ...(Number.isInteger(raw.uses) && raw.uses > 0 ? { uses: Math.min(raw.uses, 1e6) } : {}),
+    ...(Number.isFinite(raw.lastUsed) && raw.lastUsed > 0 ? { lastUsed: raw.lastUsed } : {}),
   };
 }
 
@@ -160,6 +174,8 @@ export function normalizeEntry(raw) {
     at: Number.isFinite(raw.at) && raw.at > 0 ? raw.at : 0,
     ...(idOk(raw.mealId) ? { mealId: raw.mealId } : {}),
     ...(ingredients.length ? { ingredients } : {}),
+    ...(SECTIONS.includes(raw.section) ? { section: raw.section } : {}), // 1.23: Breakfast, Lunch, Snacks or Dinner
+    ...(idOk(raw.foodId) && !RESERVED.has(raw.foodId) ? { foodId: raw.foodId } : {}), // 1.23: logged from this saved food
   };
 }
 
@@ -372,4 +388,199 @@ export function foodRows(foodLog, meals = []) {
     }
   }
   return rows;
+}
+
+
+// ---------- 1.23: sections, starter foods, quantities, auto-save, Recent and Frequent, the week strip, charts ----------
+
+/** The section for a time (ms or Date), local clock: 4–11 Breakfast, 11–16 Lunch, 16–19 Snacks, 19–4 Dinner. */
+export function sectionAt(time = Date.now()) {
+  const hr = new Date(time).getHours();
+  return hr >= 4 && hr < 11 ? 'breakfast' : hr >= 11 && hr < 16 ? 'lunch' : hr >= 16 && hr < 19 ? 'snacks' : 'dinner';
+}
+/** An entry's section: its own, else from the time it was logged (Snacks when that's unknown). */
+export const sectionOf = (e) => (SECTIONS.includes(e?.section) ? e.section : e?.at > 0 ? sectionAt(e.at) : 'snacks');
+/** The day's entries by section, in order: [{ section, entries, totals }] (every section, empty ones too). */
+export const groupBySection = (entries) => SECTIONS.map((section) => {
+  const list = (entries ?? []).filter((e) => sectionOf(e) === section);
+  return { section, entries: list, totals: dayTotals(list) };
+});
+
+/**
+ * Every food you can pick: your own, then the starter foods (your saved copy of one wins over how it shipped).
+ * Hidden ones are included, flagged; visibleFoods() leaves them out.
+ */
+export function foodList(stored) {
+  const mine = new Map((stored ?? []).map((f) => [f.id, f]));
+  const own = (stored ?? []).filter((f) => !STARTER_IDS.has(f.id));
+  return [...own, ...STARTER_FOODS.map((f) => mine.get(f.id) ?? { ...f })];
+}
+export const visibleFoods = (list) => list.filter((f) => !f.hidden);
+
+/** "Reset starter foods": they go back to how they shipped (and show again). How often you used one is kept. */
+export function resetStarters(stored) {
+  const ship = new Map(STARTER_FOODS.map((f) => [f.id, f]));
+  return (stored ?? []).flatMap((f) => {
+    if (!ship.has(f.id)) return [f];
+    if (!f.uses && !f.lastQty) return [];
+    return [normalizeIngredient({ ...ship.get(f.id), uses: f.uses, lastUsed: f.lastUsed, lastQty: f.lastQty })];
+  });
+}
+
+/** Weight foods (unit g or ml) take an amount in grams; anything else counts units in half steps. */
+export const isWeightUnit = (unit) => /^(g|ml)$/i.test(String(unit ?? '').trim());
+/** One usual amount: the food's serving (g/ml), else 100 g for a weight food, else 1 unit. */
+export const baseQty = (f) => f.serving ?? (isWeightUnit(f.unit) ? 100 : 1);
+/** What a new log starts at: the amount you logged last time, else one usual amount. */
+export const defaultQty = (f) => f.lastQty ?? baseQty(f);
+export const qtyStep = (f) => (isWeightUnit(f.unit) ? 10 : 0.5);
+/** ½, 1, 1½ and 2 usual amounts. */
+export const qtyPresets = (f) => [0.5, 1, 1.5, 2].map((m) => r2(m * baseQty(f)));
+const fmt1 = (n) => Number(n ?? 0).toLocaleString('en', { maximumFractionDigits: 1 });
+const fmt0 = (n) => Number(n ?? 0).toLocaleString('en', { maximumFractionDigits: 0 });
+/** "150 g", "2 roti", "1.5 servings". */
+export function qtyText(qty, unit) {
+  const u = String(unit ?? '').trim();
+  if (isWeightUnit(u)) return `${fmt1(qty)} ${u.toLowerCase()}`;
+  if (!u || u === 'serving') return `${fmt1(qty)} ${qty === 1 ? 'serving' : 'servings'}`;
+  return `${fmt1(qty)} ${u}`;
+}
+/** "100 g = 265 kcal, 18 g protein", "1 egg = 78 kcal, 6 g protein". */
+export function perText(f, { proteinOnly = false } = {}) {
+  const k = isWeightUnit(f.unit) ? 100 : 1;
+  const parts = [proteinOnly ? null : `${fmt0(f.kcal * k)} kcal`, f.protein != null ? `${fmt1(f.protein * k)} g protein` : null].filter(Boolean);
+  return `${isWeightUnit(f.unit) ? `100 ${String(f.unit).trim().toLowerCase()}` : `1 ${f.unit || 'serving'}`} = ${parts.join(', ') || 'no numbers'}`;
+}
+
+/** An entry for an amount of a saved food: one line (its numbers for that amount), linked by foodId. */
+export function foodEntry(food, qty = defaultQty(food), { section, id = newId('e'), now = Date.now() } = {}) {
+  const line = lineFromIngredient(food, qty);
+  return normalizeEntry({ id, at: now, name: food.name, kcal: line.kcal, protein: line.protein, carbs: line.carbs, fat: line.fat, servings: 1, ingredients: [line], foodId: food.id, section });
+}
+/** A food after it's logged: one more use, used now, this amount remembered. */
+export const markFoodUsed = (food, qty, now = Date.now()) => normalizeIngredient({ ...food, uses: (food.uses ?? 0) + 1, lastUsed: now, lastQty: qty });
+
+const sameName = (a, b) => fold(text(a)) === fold(text(b));
+/**
+ * Auto-save a named quick add (or "Create") as a food, numbers per serving. → { food, created, updated } | null (no name)
+ * A name you already have (any case) makes no second food: one that was auto-saved takes the newest numbers; a starter
+ * food or one you made yourself stays as it is.
+ */
+export function autoFood(values, foods, { id = newId('i'), now = Date.now() } = {}) {
+  const name = text(values?.name);
+  if (!name) return null;
+  const nums = { kcal: values.kcal ?? 0, protein: values.protein ?? null, carbs: values.carbs ?? null, fat: values.fat ?? null };
+  const have = visibleFoods(foods ?? []).find((f) => sameName(f.name, name));
+  if (have) return have.auto ? { food: normalizeIngredient({ ...have, ...nums }), created: false, updated: true } : { food: have, created: false, updated: false };
+  return { food: normalizeIngredient({ id, name, unit: 'serving', ...nums, auto: true, createdAt: now }), created: true, updated: false };
+}
+
+/** One logged entry as a meal line: a food's own line, or the entry's totals as "n servings". */
+function entryAsLine(e) {
+  if (e.ingredients?.length === 1 && e.servings === 1 && e.foodId) return structuredClone(e.ingredients[0]);
+  const t = entryTotals(e);
+  return normalizeLine({ name: e.name || 'Food', qty: e.servings, unit: 'serving', kcal: t.kcal ?? 0, protein: t.protein, carbs: t.carbs, fat: t.fat });
+}
+/** "Save these as a meal": the entries added in one go → a saved meal (one line each), already used once. */
+export function mealFromAdded(entries, title, { id = newId('m'), now = Date.now() } = {}) {
+  if (!entries?.length) return null;
+  return normalizeMeal({ id, title, ingredients: entries.map(entryAsLine).filter(Boolean), createdAt: now, uses: 1, lastUsed: now });
+}
+/** "Breakfast", or "Breakfast (2)" when you already have one by that name. */
+export function suggestMealTitle(section, meals) {
+  const base = SECTION_LABELS[section] ?? 'Meal';
+  const taken = (t) => (meals ?? []).some((m) => sameName(m.title, t));
+  if (!taken(base)) return base;
+  let n = 2;
+  while (taken(`${base} (${n})`)) n++;
+  return `${base} (${n})`;
+}
+
+/**
+ * Recent: named entries from the last `days` days, and saved meals used in that time (e.g. just saved with "Save these
+ * as a meal"), newest first, once per saved meal, food or name. → [{ key, entry | meal, date, at }]
+ */
+export function recentItems(foodLog, today, { days = 30, limit = 20, meals = [] } = {}) {
+  const from = addDays(today, -(days - 1));
+  const items = new Map();
+  for (const date of Object.keys(foodLog ?? {}).filter((d) => d >= from && d <= today)) {
+    for (const e of foodLog[date]) {
+      const key = e.mealId ? `m:${e.mealId}` : e.foodId ? `f:${e.foodId}` : e.name ? `n:${fold(e.name)}` : null;
+      if (!key) continue;
+      const had = items.get(key);
+      if (!had || e.at > had.at) items.set(key, { key, entry: e, date, at: e.at });
+    }
+  }
+  const localDate = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  for (const m of meals ?? []) {
+    if (!(m.lastUsed > 0)) continue;
+    const date = localDate(m.lastUsed);
+    if (date < from || date > today) continue;
+    const key = `m:${m.id}`;
+    const had = items.get(key);
+    if (!had || m.lastUsed > had.at) items.set(key, { key, meal: m, date, at: m.lastUsed });
+  }
+  return [...items.values()].sort((a, b) => b.at - a.at).slice(0, limit);
+}
+/** Log a past entry again: the same numbers and snapshot, new id and time, this section. */
+export const relogEntry = (e, { section, id = newId('e'), now = Date.now() } = {}) => normalizeEntry({ ...structuredClone(e), id, at: now, section });
+
+/** Frequent: meals and (visible) foods used at least once, most uses first, then most recent. → [{ kind, item }] */
+export function frequentItems(meals, foods, n = 8) {
+  return [...(meals ?? []).map((item) => ({ kind: 'meal', item })), ...visibleFoods(foods ?? []).map((item) => ({ kind: 'food', item }))]
+    .filter((x) => (x.item.uses ?? 0) > 0)
+    .sort((a, b) => b.item.uses - a.item.uses || (b.item.lastUsed ?? 0) - (a.item.lastUsed ?? 0))
+    .slice(0, n);
+}
+
+/**
+ * The Food screen's week strip: the week holding `date`, from your week start. Each day's kcal against a scale that
+ * reaches past the target; days not logged are empty. Averages over logged days (weekSummary).
+ * → { start, days: [{ date, kcal, protein, logged, future, isToday, selected, frac }], max, targetFrac, kcal, protein, logged, counted }
+ */
+export function weekStrip(foodLog, date, { weekStartsOn = 1, today, target = null } = {}) {
+  const w = weekSummary(foodLog, startOfWeek(date, weekStartsOn), today);
+  const max = Math.round(Math.max(target ?? 0, ...w.days.map((d) => d.kcal ?? 0)) * 1.1) || 1;
+  return {
+    ...w, max, targetFrac: target ? target / max : null, thisWeek: today >= w.start && today <= w.end,
+    days: w.days.map((d) => ({ ...d, isToday: d.date === today, selected: d.date === date, frac: d.logged ? d.kcal / max : null })),
+  };
+}
+/** "Avg 1,980 kcal, 142 g protein, 5 of 7 days logged". */
+export function weekCaption(s, { proteinOnly = false, int = fmt0, one = fmt1 } = {}) {
+  if (!s.counted) return 'This week hasn’t started yet';
+  if (!s.logged) return `Nothing logged ${s.thisWeek ? 'this' : 'that'} week, 0 of ${s.counted} days`;
+  const parts = [proteinOnly || s.kcal == null ? null : `${int(s.kcal)} kcal`, s.protein != null ? `${one(s.protein)} g protein` : null].filter(Boolean);
+  return `Avg ${parts.join(', ')}, ${s.logged} of ${s.counted} days logged${s.counted < 7 ? ' so far' : ''}`;
+}
+
+/** Calories left against the target, or over it: { value, over } (neutral words on screen); null with no target. */
+export function kcalLeft(eaten, target) {
+  if (!target) return null;
+  const d = Math.round(target - (eaten ?? 0));
+  return { value: Math.abs(d), over: d < 0 };
+}
+
+/**
+ * Chart rows for every day in [from, to]: { date, logged, kcal, protein, avg7 } — not logged = null numbers (a gap);
+ * avg7 = average kcal over the logged days among that day and the 6 before (null when none).
+ */
+export function chartDays(foodLog, from, to) {
+  const totals = (d) => { const l = foodLog?.[d] ?? []; return l.length ? dayTotals(l) : null; };
+  const out = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    const t = totals(d);
+    const win = Array.from({ length: 7 }, (_, i) => totals(addDays(d, -i))).filter(Boolean);
+    out.push({ date: d, logged: !!t, kcal: t ? t.kcal : null, protein: t ? t.protein : null, avg7: win.length ? Math.round(win.reduce((n, x) => n + x.kcal, 0) / win.length) : null });
+  }
+  return out;
+}
+/** Bodyweight 7-day average for every day in [from, to] (null with no weigh-in in its 7 days): [{ date, avg, weighed }]. */
+export function weightAvgSeries(body, from, to) {
+  const out = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    const avg = movingAverage(body, d);
+    out.push({ date: d, avg: avg == null ? null : r2(avg), weighed: body.some((e) => e.date === d && e.weight != null) });
+  }
+  return out;
 }

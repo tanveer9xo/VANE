@@ -88,3 +88,24 @@ test('dark done-tints are clearly different: Gold vs Orange ≥ 10, every other 
     }
   }
 });
+
+test('1.23: the Food accent reads on both themes and stays apart from every session colour', async () => {
+  const { FOOD_COLORS } = await import('../js/theme.js');
+  const { readFileSync } = await import('node:fs');
+  for (const [name, f] of Object.entries(FOOD_COLORS)) {
+    const t = THEMES[name];
+    assert.ok(contrast(f.base, t.card) >= 3, `${name} food mark on the card: ${contrast(f.base, t.card).toFixed(2)}`);
+    assert.ok(contrast('#FFFFFF', f.block) >= 4.5, `${name} white on the food band: ${contrast('#FFFFFF', f.block).toFixed(2)}`);
+    assert.ok(contrast(t.text, f.tint) >= 4.5 && contrast(t.sec, f.tint) >= 4.5, `${name} text on the food tint`);
+    assert.ok(contrast(f.base, t.page) >= 3, `${name} food mark on the page`);
+    for (const slug of ['red', 'blue', 'gold', 'green', 'violet', 'orange', 'cyan', 'pink']) {
+      const d = dE(f.base, SESSION_COLORS[slug].base);
+      assert.ok(d >= 10, `${name} food vs ${slug}: ΔE ${d.toFixed(1)}`);
+    }
+  }
+  const css = readFileSync(new URL('../css/styles.css', import.meta.url), 'utf8');
+  for (const [name, f] of Object.entries(FOOD_COLORS)) {
+    const block = css.match(new RegExp(`/\\* food-${name} \\*/([^}]*)`))?.[1] ?? '';
+    assert.ok(block.includes(`--food: ${f.base}`) && block.includes(`--food-block: ${f.block}`) && block.includes(`--food-tint: ${f.tint}`), `styles.css ${name} food tokens match theme.js`);
+  }
+});

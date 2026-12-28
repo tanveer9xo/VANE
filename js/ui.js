@@ -21,6 +21,13 @@ export function h(tag, props, ...children) {
   return el;
 }
 
+/** replaceChildren that skips null/false and flattens arrays, like h() (DOM's own would print "null"). */
+export function fill(el, ...children) {
+  el.replaceChildren();
+  appendChildren(el, children);
+  return el;
+}
+
 function appendChildren(el, children) {
   for (const c of children.flat(Infinity)) {
     if (c == null || c === false) continue;
@@ -158,10 +165,10 @@ export function dialog({ title, message, buttons }) {
  * Bottom sheet for richer content. build(close) returns the body nodes; close(value) resolves.
  * Resolves to the value passed to close(), or null on Esc / backdrop / Cancel.
  */
-export function sheet({ title, build, label }) {
+export function sheet({ title, build, label, cls = '' }) {
   return new Promise((resolve) => {
     let result = null;
-    const dlg = h('dialog', { class: 'dialog sheet', 'aria-label': label ?? title });
+    const dlg = h('dialog', { class: `dialog sheet ${cls}`.trim(), 'aria-label': label ?? title });
     const close = (v = null) => { result = v; dlg.close(); };
     dlg.append(
       h('div', { class: 'sheet-head' },

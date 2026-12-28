@@ -1,15 +1,12 @@
-// Food log (1.22): the Food screen (#/food/YYYY-MM-DD), its sheets, the Day screen's Food card and Settings → Food log
-// (#/settings/food). Off until switched on. All text you type is shown with textContent (h() never sets innerHTML).
-// The logic lives in js/food.js; this file only draws it.
-import { h, icon, toast, sheet, confirmDialog } from '../ui.js';
+// Food log (1.22, redesigned in 1.23): shared pieces (number formats, the ring, the CSV) and Settings → Food log
+// (#/settings/food). The Food screen is foodday.js, the picker foodpicker.js, the Day card foodcard.js. Off until switched
+// on. All text you type is shown with textContent (h() never sets innerHTML). The logic lives in js/food.js.
+import { h, icon, toast, confirmDialog } from '../ui.js';
 import * as store from '../store.js';
-import {
-  readQuickAdd, SERVINGS, FOOD_LIMITS, dayTotals, entryTotals, quickEntry, mealEntry, mealFromEntry, mealTotals, normalizeLine,
-  scaleLine, lineFromIngredient, ingredientFromLine, sumLines, searchFood, duplicateMeal, proteinLeft, lineText, newId,
-  normalizeIngredient, readNum, foodRows, FOOD_CSV_HEADER, kcalFromMacros,
-} from '../food.js';
+import { foodRows, FOOD_CSV_HEADER } from '../food.js';
+import { STARTER_FOODS } from '../starterfoods.js';
 import { csvField } from '../csv.js';
-import { todayISO, addDays, formatDayTitle, relativeDay, isValidISODate } from '../dates.js';
+import { todayISO, formatDayTitle, relativeDay } from '../dates.js';
 
 const int = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 const one = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
@@ -22,53 +19,25 @@ export function totalsText(t, proteinOnly = po()) {
   return [proteinOnly ? null : (t.kcal == null ? null : kcalText(t.kcal)), t.protein != null ? `${g(t.protein)} protein` : null].filter(Boolean).join(' · ') || 'No numbers';
 }
 
-/** The Day screen's compact card: "1,420 / 2,150 kcal, protein 98 / 140 g". Nothing when the food log is off. */
-export function foodDayCard(date) {
-  if (!store.foodOn()) return null;
-  const t = dayTotals(store.entriesOn(date));
-  const tg = store.foodTargetsNow();
-  const kcalPart = po() ? null : `${int.format(t.kcal)}${tg.kcal ? ` / ${int.format(tg.kcal)}` : ''} kcal`;
-  const proteinPart = `${kcalPart ? 'protein' : 'Protein'} ${one.format(t.protein)}${tg.protein ? ` / ${int.format(tg.protein.lo)}` : ''} g`;
-  return h('a', { class: 'card row-link food-day-card', href: `#/food/${date}`, id: 'food-day-card' },
-    icon('bowl'),
-    h('span', { class: 'row-text' }, h('strong', {}, 'Food'),
-      h('small', { class: 'num', id: 'food-day-sum' }, t.entries ? [kcalPart, proteinPart].filter(Boolean).join(', ') : 'Nothing logged yet. Tap to add.')),
-    icon('chevR', 'end'));
-}
-
 /**
- * A progress bar with its value as text (never colour alone). For protein, the track runs to the high end of the range
- * and the low end (the target) and high end are marked; the fill and the percent are measured against the low end.
+ * A ring: how much of a target is eaten, with the number beside it as text (the ring is decoration). Past the target
+ * the ring is full and dashed, so "over" never relies on colour.  → <span class="food-ring">
  */
-function targetBar({ label, value, unit, lo, hi = lo, id }) {
-  const max = Math.max(hi, value, 1);
-  const pctOfLo = lo ? Math.round((value / lo) * 100) : null;
-  const head = lo
-    ? `${unit === 'kcal' ? int.format(value) : one.format(value)} of ${int.format(lo)}${hi !== lo ? `–${int.format(hi)}` : ''} ${unit}`
-    : `${unit === 'kcal' ? int.format(value) : one.format(value)} ${unit}`;
-  return h('div', { class: 'food-bar', id },
-    h('div', { class: 'food-bar-head' }, h('span', {}, label), h('span', { class: 'num' }, head)),
-    lo ? h('div', {
-      class: 'food-track', role: 'progressbar', 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': String(lo), 'aria-valuenow': String(Math.min(value, lo)),
-      'aria-valuetext': `${head}, ${pctOfLo}% of the ${hi !== lo ? 'low end' : 'target'}`,
-    },
-    h('span', { class: 'food-fill', style: `width:${Math.min(100, (value / max) * 100)}%` }),
-    hi !== lo ? h('span', { class: 'food-mark lo', style: `left:${(lo / max) * 100}%`, title: 'Low end' }) : null,
-    h('span', { class: 'food-mark hi', style: `left:${Math.min(100, (hi / max) * 100)}%`, title: hi !== lo ? 'High end' : 'Target' })) : null);
-}
-
-/** Totals against targets, "Protein left: 42 g" and the floor note. */
-export function totalsCard(date) {
-  const t = dayTotals(store.entriesOn(date));
-  const tg = store.foodTargetsNow();
-  const left = proteinLeft(t.protein, tg);
-  return h('section', { class: 'card food-totals', id: 'food-totals', 'aria-labelledby': 'food-tot-h' },
-    h('h2', { id: 'food-tot-h', class: 'sr-only' }, 'Totals'),
-    po() ? null : targetBar({ label: 'Calories', value: t.kcal, unit: 'kcal', lo: tg.kcal, id: 'food-bar-kcal' }),
-    targetBar({ label: 'Protein', value: t.protein, unit: 'g', lo: tg.protein?.lo, hi: tg.protein?.hi, id: 'food-bar-protein' }),
-    left != null ? h('p', { class: 'food-left', id: 'food-left' }, left > 0 ? `Protein left: ${g(left)}` : 'Protein target reached') : null,
-    !tg.kcal && !tg.protein ? h('p', { class: 'fine' }, 'No targets yet. Set them in ', h('a', { href: '#/settings/food' }, 'Settings → Food log'), ', or switch on Nutrition estimates.') : null,
-    tg.floorNote ? h('p', { class: 'fine food-floor', id: 'food-floor' }, icon('info'), ' ', tg.floorNote) : null);
+export function ring(frac, { size = 64, stroke = 7, cls = '', over = false } = {}) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const mk = (tag, attrs) => { const el = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v)); return el; };
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const f = Math.max(0, Math.min(1, frac ?? 0));
+  const svg = mk('svg', { viewBox: `0 0 ${size} ${size}`, width: size, height: size, 'aria-hidden': 'true', focusable: 'false' });
+  svg.append(mk('circle', { cx: size / 2, cy: size / 2, r, class: 'ring-track', 'stroke-width': stroke, fill: 'none' }));
+  if (f > 0) {
+    svg.append(mk('circle', {
+      cx: size / 2, cy: size / 2, r, class: `ring-arc${over ? ' over' : ''}`, 'stroke-width': stroke, fill: 'none', 'stroke-linecap': over ? 'butt' : 'round',
+      'stroke-dasharray': over ? `${(c / 24).toFixed(2)} ${(c / 48).toFixed(2)}` : `${(f * c).toFixed(2)} ${c.toFixed(2)}`, transform: `rotate(-90 ${size / 2} ${size / 2})`,
+    }));
+  }
+  return h('span', { class: `food-ring ${cls}`.trim(), style: `width:${size}px;height:${size}px` }, svg);
 }
 
 /** "Thu 24 Dec, today". */
@@ -85,6 +54,16 @@ export function downloadFoodCSV() {
 }
 
 export { dayLabel, int, one, g, kcalText, po };
+
+/** Section label for a time-based default: "Breakfast". */
+export { SECTION_LABELS } from '../food.js';
+
+function starterState() {
+  const hidden = store.hiddenStarterCount();
+  const edited = store.changedStarterCount() - hidden;
+  if (!hidden && edited <= 0) return 'All as they shipped.';
+  return [edited > 0 ? `${edited} edited or used` : null, hidden ? `${hidden} hidden` : null].filter(Boolean).join(', ') + '.';
+}
 
 /** Settings row summary. */
 export function foodSummary() {
@@ -134,6 +113,20 @@ export function renderFoodSettings(root) {
         override('fs-protein', 'Protein', 'g a day', f.protein, est ? `${est.protein.lo}–${est.protein.hi}` : '–', 1000),
         tg.floorNote ? h('p', { class: 'fine food-floor', id: 'fs-floor' }, icon('info'), ' ', tg.floorNote) : null,
         h('p', { class: 'fine' }, 'A guide, not a rule: some days are higher, some lower, and the weekly pattern matters more. If you have a health condition, check with a doctor before changing how you eat.')) : null,
+      f.enabled ? h('section', { class: 'card', 'aria-labelledby': 'fs-sf-h', id: 'fs-starters' },
+        h('h2', { id: 'fs-sf-h' }, 'Starter foods'),
+        h('p', { class: 'fine' }, `${int.format(STARTER_FOODS.length)} everyday foods (egg, roti, dal, paneer, rice and more) are ready to pick, so you never start from zero. Their numbers are approximate: edit any of them to match yours, or hide the ones you never eat.`),
+        h('p', { class: 'fine', id: 'fs-sf-state' }, starterState()),
+        store.changedStarterCount() ? h('button', {
+          class: 'btn block', type: 'button', id: 'fs-reset-starters',
+          onclick: async () => {
+            const ok = await confirmDialog({ title: 'Reset starter foods?', message: 'Every starter food goes back to its original numbers, and hidden ones show again. Your own foods, saved meals and everything you logged stay as they are.', confirmLabel: 'Reset' });
+            if (!ok) return;
+            await store.resetStarterFoods();
+            draw();
+            toast('Starter foods reset');
+          },
+        }, icon('reset'), 'Reset starter foods') : null) : null,
       f.enabled ? h('section', { class: 'card', 'aria-labelledby': 'fs-x-h' },
         h('h2', { id: 'fs-x-h' }, 'Your food data'),
         h('p', { class: 'fine' }, 'Saved meals, ingredients and every entry are in the JSON backup (Settings → Backup). This file is one row per entry, for a spreadsheet.'),
