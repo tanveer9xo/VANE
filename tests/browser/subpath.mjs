@@ -113,7 +113,7 @@ check((await ev(`document.querySelector('main h1')?.textContent`)) === 'Planner'
 // 1.22: the food log's screens, offline and under /VANE/ (its files are in the precache list like every other).
 await ev(`import('./js/store.js').then(async (m) => { await m.saveFoodSettings({ enabled: true }); location.hash = '#/food/2026-11-20'; return true; })`);
 await sleep(600);
-check((await ev(`document.querySelector('main h1')?.textContent`)) === 'Food' && !!(await ev(`document.querySelector('#fq-add')`)), 'offline: the Food screen opens (#/food/…)');
+check((await ev(`document.querySelector('main h1')?.textContent`)) === 'Food' && !!(await ev(`document.querySelector('#food-fab')`)), 'offline: the Food screen opens (#/food/…)');
 // 1.23: the picker and its starter foods work offline (they ship in the app's own files).
 await ev(`document.querySelector('.food-sec-empty').click(); true`);
 await sleep(500);

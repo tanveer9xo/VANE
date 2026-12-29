@@ -580,15 +580,16 @@ export function weekStrip(foodLog, date, { weekStartsOn = 1, today, target = nul
   const max = Math.round(Math.max(target ?? 0, ...w.days.map((d) => d.kcal ?? 0)) * 1.1) || 1;
   return {
     ...w, max, targetFrac: target ? target / max : null, thisWeek: today >= w.start && today <= w.end,
-    days: w.days.map((d) => ({ ...d, isToday: d.date === today, selected: d.date === date, frac: d.logged ? d.kcal / max : null })),
+    // 1.24.1: `over` = past the calorie target (amber with an outline on screen, so not colour only).
+    days: w.days.map((d) => ({ ...d, isToday: d.date === today, selected: d.date === date, frac: d.logged ? d.kcal / max : null, over: !!(target && d.logged && d.kcal > target) })),
   };
 }
-/** "Avg 1,980 kcal, 142 g protein, 5 of 7 days logged". */
+/** "Avg 1,248 kcal, 71 g protein, 2 days logged" (1.24.1: one short line). */
 export function weekCaption(s, { proteinOnly = false, int = fmt0, one = fmt1 } = {}) {
   if (!s.counted) return 'This week hasn’t started yet';
   if (!s.logged) return s.thisWeek ? 'Nothing logged yet this week' : 'Nothing logged that week';
   const parts = [proteinOnly || s.kcal == null ? null : `${int(s.kcal)} kcal`, s.protein != null ? `${one(s.protein)} g protein` : null].filter(Boolean);
-  return `Avg ${parts.join(', ')}, ${s.logged} of ${s.counted} days logged${s.counted < 7 ? ' so far' : ''}`;
+  return `Avg ${parts.join(', ')}, ${s.logged} ${s.logged === 1 ? 'day' : 'days'} logged`;
 }
 
 /** Calories left against the target, or over it: { value, over } (neutral words on screen); null with no target. */

@@ -23,9 +23,8 @@ function chipText(x, mult = 1) {
 }
 const nums = (t) => [po() ? null : `${int.format(t.kcal)} kcal`, `${one.format(t.protein)} g`].filter(Boolean).join(' · ');
 
-/** Log a frequent item (× mult) on a date, in the section for now. → { entry, undo } */
-async function logChip(date, x, mult = 1) {
-  const section = sectionAt();
+/** Log a frequent item (× mult) on a date, in a section (default: the one for now). → { entry, undo } */
+export async function logChip(date, x, mult = 1, section = sectionAt()) {
   return x.kind === 'meal'
     ? store.logMeal(date, x.item, mult, section)
     : store.logFood(date, x.item, Math.round(defaultQty(x.item) * mult * 100) / 100, section);
@@ -44,11 +43,16 @@ function chipAmountSheet(x) {
   });
 }
 
-/** One chip: tap logs one serving; the amount button (or a long press) picks how much. */
-export function foodChip(x, { date, after = () => {} }) {
+/**
+ * One chip: tap logs one serving; the amount button (or a long press) picks how much.
+ * 1.24.1: `onLog(x, mult)` logs it some other way (the add sheet logs into its own section and counts it in its footer,
+ * so no toast); `compact` shows the name and kcal only (the add sheet's row of equal-height chips).
+ */
+export function foodChip(x, { date, after = () => {}, onLog = null, compact = false }) {
   const t = chipText(x);
   const key = `${x.kind}:${x.item.id}`;
   const log = async (mult) => {
+    if (onLog) { await onLog(x, mult); return; }
     let r;
     try { r = await logChip(date, x, mult); } catch (err) { toast(err.message); return; }
     after();
@@ -63,7 +67,7 @@ export function foodChip(x, { date, after = () => {} }) {
     onpointerdown: () => { long = false; clearTimeout(timer); timer = setTimeout(() => { long = true; pick(); }, 550); },
     onpointerup: () => clearTimeout(timer), onpointerleave: () => clearTimeout(timer), onpointercancel: () => clearTimeout(timer),
     oncontextmenu: (e) => { e.preventDefault(); },
-  }, h('span', { class: 'food-chip-name' }, t.name), h('small', { class: 'food-chip-sub num' }, `${t.amount} · ${nums(t)}`));
+  }, h('span', { class: 'food-chip-name' }, t.name), h('small', { class: 'food-chip-sub num' }, compact ? (po() ? `${one.format(t.protein)} g protein` : `${int.format(t.kcal)} kcal`) : `${t.amount} · ${nums(t)}`));
   return h('li', { class: 'food-chip', dataset: { kind: x.kind } }, main,
     h('button', { class: 'food-chip-amt', type: 'button', 'aria-label': `${t.name}: choose how much`, dataset: { chipAmt: key, fkey: `chipamt-${key}` }, onclick: pick }, icon('chevD')));
 }

@@ -27,15 +27,19 @@
   --scrim: rgb(0 0 0 / 0.6);
 }
 /* 1.23.1: the food log uses the indigo accent; carbs and fat are amber and teal (js/theme.js MACRO_COLORS; a test checks these). */
-:root { --on-accent: #FFFFFF; /* text on --accent-block, as .btn.primary */ --food: var(--accent); --food-block: var(--accent-block); --food-tint: var(--accent-tint); }
+:root { --on-accent: #FFFFFF; /* text on --accent-block, as .btn.primary */ }
 :root, :root[data-theme="light"] { /* macro-light */ --carbs: #A3650E; --fat: #137A73; }
 :root[data-theme="dark"] { /* macro-dark */ --carbs: #D9A04E; --fat: #4DB8AC; }
+/* 1.24.1: the food screens' other colours (js/theme.js FOOD_COLORS; a test checks contrast and that these match). */
+:root, :root[data-theme="light"] { /* food-light */ --over: #B45309; --over-soft: #FCE3C4; --sec-breakfast: #2B7BB9; --sec-lunch: #2F8A4A; --sec-snacks: #B8437A; --carbs-tint: #F6EBDB; --fat-tint: #DDF0EE; --protein-band: #C9C9F3; }
+:root[data-theme="dark"] { /* food-dark */ --over: #F59E0B; --over-soft: #5C3A0E; --sec-breakfast: #6FB3E8; --sec-lunch: #6CCB8A; --sec-snacks: #F08DB8; --carbs-tint: #3D3630; --fat-tint: #173D45; --protein-band: #464C9E; }
 /* No JS yet (first paint is handled by the inline script; this covers it being blocked). */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     color-scheme: dark; --page: #0A0C1C; --card: #1B2040; --well: #232A55; --line: #2A3060; --text: #F2F3FA; --sec: #A3A9D0;
     --accent: #8C8CF0; --accent-tint: #2A2F63; --accent-ink: #0F1226;
     --carbs: #D9A04E; --fat: #4DB8AC;
+    --over: #F59E0B; --over-soft: #5C3A0E; --sec-breakfast: #6FB3E8; --sec-lunch: #6CCB8A; --sec-snacks: #F08DB8; --carbs-tint: #3D3630; --fat-tint: #173D45; --protein-band: #464C9E;
   }
 }
 :root {
@@ -1306,146 +1310,271 @@ html[data-framed] body { display: none !important; }
 .key-line.dash { background: repeating-linear-gradient(90deg, var(--text) 0 4px, transparent 4px 7px); }
 .day-bars .chart-stage { min-height: 160px; }
 
-/* ---------- 1.23: the food log, redesigned (its own colour: --food, --food-block, --food-tint) ---------- */
-/* The header: a normal card (1.23.1), indigo ring and bars, neutral date row */
-.food-band { display: flex; flex-direction: column; gap: 12px; margin-bottom: 12px; }
-.food-band .food-datenav { margin: 0; grid-template-columns: 44px minmax(0, 1fr) 44px; }
+/* ---------- 1.24.1: the food screens, finished ----------
+   One system for the Food screen, the add sheet and Progress → Food, in both themes: spacing 4/8/12/16/24, cards 20,
+   chips fully round, buttons 14 with three styles (primary = indigo, secondary = surface, ghost = text), tabular numbers,
+   type 28/700 (screen title), 18/600 (section), 15–16 (body), 13 (caption). Colours are tokens only (top of this file;
+   js/theme.js FOOD_COLORS, a test checks them). Every target is 44 px or more. */
+:root { --food: var(--accent); --food-block: var(--accent-block); --food-tint: var(--accent-tint); --protein: var(--accent); --protein-tint: var(--accent-tint); --fab: 56px; }
+.food-view .btn, .food-picker .btn, .food-progress .btn { border-radius: 14px; }
+.food-view .btn.soft, .food-picker .btn.soft, .food-progress .btn.soft { background: var(--well); color: var(--text); }
+.food-view .btn.ghost, .food-picker .btn.ghost, .food-progress .btn.ghost { background: transparent; color: var(--accent); padding: 0 12px; }
+.btn.ghost.danger-text { color: var(--danger); }
+.food-view .topbar h1 { font-size: 1.75rem; font-weight: 700; }
+.food-view .card, .food-progress .card { border-radius: var(--r-card); }
+.food-view .card > h2, .food-view h2, .food-progress .card > h2 { font-size: 1.125rem; font-weight: 600; }
+.food-view .fine, .food-picker .fine, .food-progress .fine { font-size: 0.8125rem; }
+.food-view { padding-bottom: 72px; } /* past the floating + and the toast above it, so neither covers the last row */
+.food-slot:empty { display: none; }
+.food-view > .food-slot > .card, .food-view > .food-slot > .food-macro-row { margin-bottom: 12px; }
+
+/* 1. title row */
+.food-top { gap: 4px; }
+
+/* 2. the summary: date pill, ring, Eaten / Target / Remaining */
+.food-band { gap: 16px; }
+.food-band .food-datenav { margin: 0; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 8px; }
 .food-band .food-day-step { background: var(--well); }
-.food-band .food-date { min-height: 44px; border: 0; border-radius: var(--r-pill); background: var(--well); color: var(--text); font: inherit; font-weight: 700; padding: 0 12px; cursor: pointer; display: flex; align-items: center; justify-content: center; min-width: 0; }
-.food-band-main { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.food-band-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.food-big { font-size: 1.65rem; font-weight: 800; line-height: 1.15; letter-spacing: -0.01em; overflow-wrap: anywhere; }
-.food-band-line { font-size: 0.9375rem; font-weight: 600; }
-.food-band-link { border: 0; background: none; color: var(--accent); font: inherit; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; min-height: 44px; padding: 0 2px; cursor: pointer; text-align: left; }
-.food-band-note { font-size: 0.8125rem; font-weight: 600; color: var(--sec); }
+.food-band .food-date { min-height: 44px; border: 0; border-radius: var(--r-pill); background: var(--well); color: var(--text); font: inherit; font-size: 0.9375rem; font-weight: 700; padding: 0 12px; cursor: pointer; display: flex; align-items: center; justify-content: center; min-width: 0; }
+.food-sum { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.food-sum-ring { position: relative; display: grid; place-items: center; flex: none; }
+.food-ring-num strong { font-size: 1.5rem; font-weight: 800; line-height: 1.05; letter-spacing: -0.01em; color: var(--text); }
+.food-ring-num small { font-size: 0.8125rem; font-weight: 600; color: var(--sec); }
+.food-sum.over .food-ring-num strong { color: var(--over); }
+.food-stats { flex: 1; min-width: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.food-stat { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-height: 28px; }
+.food-stat + .food-stat { border-top: 1px solid var(--line); padding-top: 4px; }
+.food-stat dt { font-size: 0.8125rem; font-weight: 600; color: var(--sec); }
+.food-stat dd { margin: 0; font-size: 1rem; font-weight: 800; white-space: nowrap; }
+.food-stat-btn { min-height: 44px; min-width: 44px; margin: -8px -8px -8px 0; padding: 0 8px; border: 0; border-radius: 12px; background: none; color: var(--accent); font: inherit; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.food-band-note { margin: 0; font-size: 0.8125rem; font-weight: 600; color: var(--sec); }
 .food-band-note .icon { width: 16px; height: 16px; vertical-align: -3px; }
-.food-protein { display: flex; flex-direction: column; gap: 6px; }
-.food-protein-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-weight: 700; }
-.food-band .food-track { background: var(--well); box-shadow: inset 0 0 0 1px var(--line); height: 12px; }
-.food-band .food-fill { background: var(--accent); }
-.food-band .food-mark { width: 3px; margin-left: -1.5px; top: -4px; bottom: -4px; background: var(--text); box-shadow: 0 0 0 1.5px var(--card); }
-.food-mark-labels { position: relative; height: 18px; }
-.food-mark-label { position: absolute; top: 0; transform: translateX(-50%); font-size: 0.8125rem; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text); }
-.food-mark-label.end { transform: translateX(-100%); }
-.food-mark-label.start { transform: none; }
-.food-band-ring { position: relative; display: grid; place-items: center; flex: none; }
-.food-band-ring .ring-num { font-size: 0.9375rem; color: var(--text); }
-.food-band-ring .ring-num small { color: var(--sec); font-size: 0.6875rem; }
-/* Carbs and fat: amber and teal, each with its label and number */
-.food-macros { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.9375rem; font-weight: 600; }
-.food-macro { display: inline-flex; align-items: center; gap: 6px; }
-.food-macro-dot { width: 10px; height: 10px; border-radius: 3px; flex: none; }
-.food-macro.carbs .food-macro-dot { background: var(--carbs); }
-.food-macro.fat .food-macro-dot { background: var(--fat); }
-/* Rings */
+@media (max-width: 359px) { .food-sum-ring .food-ring, .food-sum-ring .food-ring svg { width: 96px !important; height: 96px !important; } .food-sum { gap: 12px; } .food-ring-num strong { font-size: 1.25rem; } }
+/* Rings (also the Day card's): rounded ends; complete and amber past the target; drawn in once on arrival */
 .food-ring { display: inline-grid; place-items: center; flex: none; }
 .food-ring svg { display: block; }
 .ring-track { stroke: var(--well); }
 .ring-arc { stroke: var(--accent); }
-/* This week */
+.ring-arc.over { stroke: var(--over); }
+.ring-arc.draw { animation: ring-draw 0.6s ease-out; }
+@keyframes ring-draw { from { stroke-dasharray: 0 100; } }
+.ring-num { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 0.6875rem; font-weight: 800; line-height: 1.05; }
+.ring-num small { font-size: 0.5625rem; font-weight: 700; color: var(--sec); }
+
+/* 3. the macro row: three compact cards */
+.food-macro-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.food-macro-row.protein-only { grid-template-columns: minmax(0, 1fr); }
+.food-mcard { min-width: 0; padding: 12px; border-radius: var(--r-card); background: var(--card); display: flex; flex-direction: column; gap: 4px; }
+.food-mcard-head { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 0.8125rem; font-weight: 600; color: var(--sec); white-space: nowrap; }
+.food-mdot { width: 10px; height: 10px; border-radius: var(--r-pill); flex: none; background: var(--protein); }
+.m-carbs .food-mdot, .food-mdot.m-carbs { background: var(--carbs); }
+.m-fat .food-mdot, .food-mdot.m-fat { background: var(--fat); }
+.food-mcard-v { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 2px; font-weight: 700; }
+.food-mcard-v strong { font-size: 1.0625rem; font-weight: 800; }
+.food-mcard-v span { font-size: 0.8125rem; color: var(--sec); font-weight: 600; white-space: nowrap; }
+.food-mcard-none { margin: 0; font-size: 0.8125rem; color: var(--sec); font-weight: 600; }
+.food-mbar { position: relative; height: 8px; margin-top: 4px; border-radius: var(--r-pill); background: var(--well); }
+.food-mbar-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: var(--r-pill); background: var(--protein); max-width: 100%; }
+.m-carbs .food-mbar-fill { background: var(--carbs); }
+.m-fat .food-mbar-fill { background: var(--fat); }
+.food-mbar-band { position: absolute; top: 0; bottom: 0; background: var(--protein-band); }
+.food-mbar-mark { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text); }
+.food-mbar-label { margin: 0; font-size: 0.75rem; font-weight: 700; color: var(--sec); text-align: right; white-space: nowrap; }
+
+/* 4. the insight card */
+.food-insight { gap: 12px; }
+.food-insight-row { display: flex; align-items: flex-start; gap: 12px; }
+.food-insight-ic { width: 24px; height: 24px; flex: none; margin-top: 2px; color: var(--accent); }
+.food-insight[data-kind="over"] .food-insight-ic { color: var(--over); }
+.food-insight-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.food-insight-text h2 { font-size: 1rem; font-weight: 700; }
+.food-insight-text p { margin: 0; font-size: 0.9375rem; color: var(--sec); overflow-wrap: anywhere; }
+.food-insight-x { margin: -8px 0 0 0; }
+.food-insight-log { align-self: flex-start; margin-left: 36px; }
+
+/* 5. the meals: one card, a section each; one-line headers; quiet empty rows */
+.food-secs { gap: 0; padding-top: 4px; padding-bottom: 4px; }
+.food-secs > * + * { border-top: 1px solid var(--line); }
+.food-sec { display: flex; flex-direction: column; padding: 4px 0 8px; }
+.food-sec-head { display: flex; align-items: center; gap: 8px; min-height: 48px; white-space: nowrap; min-width: 0; }
+.food-sec-dot { width: 10px; height: 10px; border-radius: var(--r-pill); flex: none; }
+.food-sec-dot.s-breakfast { background: var(--sec-breakfast); }
+.food-sec-dot.s-lunch { background: var(--sec-lunch); }
+.food-sec-dot.s-snacks { background: var(--sec-snacks); }
+.food-sec-dot.s-dinner { background: var(--accent); }
+.food-view .food-sec-head h2 { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 1.125rem; font-weight: 600; }
+.food-sec-total { margin-left: auto; flex: none; color: var(--sec); font-size: 0.9375rem; font-weight: 700; }
+.food-sec-add { color: var(--accent); }
+.food-sec-empty { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 0 4px; border: 0; background: none; color: var(--sec); font: inherit; font-size: 0.9375rem; font-weight: 600; cursor: pointer; text-align: left; }
+.food-sec-empty .icon { width: 20px; height: 20px; color: var(--accent); }
+/* An entry: tile | name, kcal, ⋯ / "1 serving, 250 kcal" / chips … stepper */
+.food-view .food-list > li + li { border-top: 1px solid var(--line); }
+.food-entry { padding: 8px 0; }
+.food-view .food-entry-row { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: start; gap: 12px; }
+.food-tile-ic { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--well); color: var(--accent); flex: none; }
+.food-tile-ic .icon, .food-tile-ic svg { width: 22px; height: 22px; }
+.food-entry-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.food-entry-top { display: flex; align-items: flex-start; gap: 4px; min-width: 0; }
+.food-view .food-entry-main { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.food-view .food-entry-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 1rem; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.food-view .food-chev { flex: none; color: var(--sec); width: 18px; height: 18px; }
+.food-entry-kcal { flex: none; min-height: 44px; display: flex; align-items: center; font-size: 1rem; font-weight: 800; white-space: nowrap; }
+.food-entry-kcal small { font-size: 0.75rem; font-weight: 600; color: var(--sec); margin-left: 2px; }
+.food-entry-more { margin-right: 0; }
+.food-entry-sub { margin: 0; font-size: 0.8125rem; font-weight: 600; color: var(--sec); overflow-wrap: anywhere; }
+.food-entry-sub .calc-tag { margin-left: 6px; }
+.food-entry-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; }
+.food-stepper-mini { margin-left: auto; display: inline-flex; align-items: center; border-radius: var(--r-pill); background: var(--well); }
+.food-step-btn { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: var(--r-pill); background: none; color: var(--text); cursor: pointer; }
+.food-step-btn:disabled { color: var(--sec); opacity: 0.5; cursor: default; }
+.food-step-btn .icon { width: 18px; height: 18px; }
+.food-step-n { min-width: 28px; text-align: center; font-size: 0.9375rem; font-weight: 800; }
+.food-view .food-lines-view { margin: 4px 0 0 52px; }
+/* Narrow phones: the chips and the stepper use the row's full width (under the tile too), so they share one line. */
+@media (max-width: 399px) {
+  .food-view .food-entry-row { row-gap: 2px; }
+  .food-view .food-entry-row > .food-tile-ic { grid-column: 1; grid-row: 1 / span 2; }
+  .food-view .food-entry-body { display: contents; }
+  .food-view .food-entry-top, .food-view .food-entry-sub { grid-column: 2; }
+  .food-view .food-entry-foot { grid-column: 1 / -1; margin-top: 0; }
+  .food-view .food-lines-view { margin-left: 0; }
+}
+/* Macro chips "4P 28C 12F": the macro's colour as an outline and tint, the letter in the text (never colour only) */
+.food-mchips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.food-mchip { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: var(--r-pill); font-size: 0.75rem; font-weight: 700; color: var(--text); background: var(--protein-tint); box-shadow: inset 0 0 0 1px var(--protein); white-space: nowrap; }
+.food-mchip.m-c { background: var(--carbs-tint); box-shadow: inset 0 0 0 1px var(--carbs); }
+.food-mchip.m-f { background: var(--fat-tint); box-shadow: inset 0 0 0 1px var(--fat); }
+.food-xchip { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: var(--r-pill); background: var(--well); box-shadow: inset 0 0 0 1px var(--line); font-size: 0.75rem; font-weight: 800; }
+.calc-tag { font-size: 0.6875rem; font-weight: 700; color: var(--accent); background: var(--accent-tint); border-radius: var(--r-pill); padding: 1px 7px; }
+
+/* 6. this week: slim bars, today outlined, over target amber + striped + outlined, target line behind the bars */
 .food-strip-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.food-strip-key { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8125rem; font-weight: 600; color: var(--sec); }
+.food-strip-key-line { width: 18px; height: 0; border-top: 2px dashed var(--text); }
 .food-strip-plot { position: relative; }
-/* The plot uses the card's width (6 px side padding) so each day column stays ≥ 44 px from 360 px; the heading and caption keep the usual 16 px. */
-.food-strip { padding-left: 6px; padding-right: 6px; }
-.food-strip > .food-strip-head, .food-strip > #food-strip-cap { padding: 0 10px; }
-.food-strip-cols { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0; }
+.food-strip { padding-left: 8px; padding-right: 8px; }
+.food-strip > .food-strip-head, .food-strip > #food-strip-cap { padding: 0 8px; }
+.food-strip-cols { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0; }
 .food-strip-item { min-width: 0; }
-.food-strip-day { width: 100%; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 0; border: 0; border-radius: 12px; background: none; color: var(--text); font: inherit; cursor: pointer; }
-.food-strip-day.selected { box-shadow: inset 0 0 0 2px var(--accent); }
-.food-strip-box { position: relative; width: 100%; height: 64px; display: block; }
-.food-strip-bar { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); width: 58%; max-width: 22px; border-radius: 6px 6px 2px 2px; background: var(--accent); }
-.food-strip-empty { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); width: 40%; max-width: 16px; height: 3px; border-radius: 2px; background: var(--sec); opacity: 0.6; }
-/* The target line: across the plot only (first bar's left edge to the last's right), above the columns. */
-.food-strip-target { position: absolute; left: calc(100% / 14 - 11px); right: calc(100% / 14 - 11px); height: 0; border-top: 2px dashed var(--text); pointer-events: none; z-index: 1; }
-.food-strip-target-label { position: absolute; right: 0; bottom: 3px; padding: 0 4px; border-radius: 6px; background: var(--card); color: var(--sec); font-size: 0.6875rem; font-weight: 700; line-height: 1.3; white-space: nowrap; }
+.food-strip-day { width: 100%; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 0; border: 0; border-radius: 12px; background: none; color: var(--text); font: inherit; cursor: pointer; }
+.food-strip-day.selected { background: var(--well); }
+.food-strip-day.today { box-shadow: inset 0 0 0 2px var(--accent); }
+.food-strip-box { position: relative; width: 100%; height: 56px; display: block; }
+.food-strip-bar { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); width: 36%; max-width: 14px; border-radius: 4px 4px 2px 2px; background: var(--accent); }
+.food-strip-bar.over { background: repeating-linear-gradient(135deg, var(--over) 0 3px, var(--over-soft) 3px 6px); box-shadow: 0 0 0 1.5px var(--over); }
+.food-strip-empty { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); width: 30%; max-width: 12px; height: 3px; border-radius: 2px; background: var(--sec); opacity: 0.6; }
+.food-strip-target { position: absolute; z-index: 0; left: calc(100% / 14 - 8px); right: calc(100% / 14 - 8px); height: 0; border-top: 2px dashed var(--text); opacity: 0.55; pointer-events: none; }
 .food-strip-label { font-size: 0.75rem; font-weight: 600; color: var(--sec); }
-.food-strip-day.today .food-strip-label { text-decoration: underline 2px; text-underline-offset: 3px; }
-.food-strip-day.selected .food-strip-label { color: var(--text); font-weight: 800; }
+.food-strip-day.today .food-strip-label, .food-strip-day.selected .food-strip-label { color: var(--text); font-weight: 800; }
 .food-strip-num { font-size: 0.6875rem; color: var(--sec); }
 .food-strip-day.selected .food-strip-num { color: var(--text); }
-/* Quick add */
-.food-quick-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: end; }
-.food-quick-row.protein-only { grid-template-columns: minmax(0, 1fr) auto; }
-.food-quick-row .food-field label { font-weight: 700; font-size: 0.875rem; }
-.food-quick-add { min-height: 48px; padding: 0 16px; }
-#fq-kcal-f[hidden] { display: none; }
-.food-quick .food-err { margin-top: 0; }
-/* Frequent chips */
+
+/* 7. the floating +: above the bottom nav (and the rest bar), clear of the safe area */
+.food-fab { position: fixed; z-index: 45; right: max(16px, env(safe-area-inset-right, 0px), calc((100vw - 640px) / 2 + 16px)); bottom: calc(var(--nav-h) + var(--safe-bottom) + 16px);
+  width: var(--fab); height: var(--fab); display: grid; place-items: center; border: 0; border-radius: 18px; background: var(--accent-block); color: var(--on-accent); box-shadow: var(--shadow); cursor: pointer; }
+.food-fab .icon { width: 26px; height: 26px; }
+.food-fab:active { transform: scale(0.96); }
+body.has-rest:not(.on-timer) .food-fab { bottom: calc(var(--nav-h) + var(--safe-bottom) + var(--bar-h) + 24px); }
+/* On the Food screen the toast sits above the + so it never covers it. */
+body:has(.food-fab) .toasts { bottom: calc(var(--nav-h) + var(--safe-bottom) + var(--fab) + 28px); }
+body.has-rest:not(.on-timer):has(.food-fab) .toasts { bottom: calc(var(--nav-h) + var(--safe-bottom) + var(--bar-h) + var(--fab) + 36px); }
+@media (pointer: coarse) { body.typing .food-fab { display: none; } }
+
+/* Frequent chips (the Day card; the add sheet's row) */
 .food-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-.food-chip { display: flex; align-items: stretch; max-width: 100%; border-radius: 16px; background: var(--food-tint); overflow: hidden; }
-.food-chip-main { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; min-height: 52px; min-width: 0; padding: 6px 6px 6px 14px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; -webkit-touch-callout: none; user-select: none; }
+.food-chip { display: flex; align-items: stretch; max-width: 100%; border-radius: 16px; background: var(--well); overflow: hidden; }
+.food-chip-main { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; min-height: 52px; min-width: 0; padding: 6px 4px 6px 12px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; -webkit-touch-callout: none; user-select: none; }
 .food-chip-name { font-weight: 700; font-size: 0.9375rem; overflow-wrap: anywhere; }
 .food-chip-sub { font-size: 0.75rem; color: var(--sec); font-weight: 600; }
 .food-chip-amt { width: 44px; min-height: 52px; flex: none; border: 0; border-left: 1px solid var(--line); background: none; color: var(--text); cursor: pointer; display: grid; place-items: center; }
 .food-chip :focus-visible { outline-offset: -3px; }
 .food-amt { flex-direction: column; gap: 0; min-height: 56px; }
 .food-amt small { font-weight: 600; color: var(--sec); }
-/* The day by section */
-.food-secs { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
-.food-sec { gap: 4px; }
-.food-sec-head { display: flex; align-items: center; gap: 8px; }
-.food-sec-head h2 { flex: none; font-size: 1.05rem; }
-.food-sec-total { flex: 1; min-width: 0; text-align: right; color: var(--sec); font-size: 0.875rem; }
-.food-sec-add { background: var(--food-tint); }
-.food-sec-empty { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 0 16px; border: 1.5px dashed var(--line); border-radius: var(--r-card); background: transparent; color: var(--text); font: inherit; font-weight: 700; cursor: pointer; text-align: left; }
-.food-sec-empty .icon { color: var(--food); }
-.food-sec-empty small { margin-left: auto; color: var(--sec); font-weight: 600; }
-.food-entry-amt { font-weight: 600; }
-.food-view .food-actions { margin-top: 12px; }
-.food-slot:empty { display: none; }
-.food-view > .card, .food-view > .food-slot > .card { margin-bottom: 12px; }
+
 /* The Day screen's Food card */
 .food-card { padding: 10px 10px 10px 12px; gap: 10px; margin: 12px 0; }
 .food-card-row { display: flex; align-items: center; gap: 8px; }
 .food-card-main { flex: 1; min-width: 0; min-height: 56px; display: flex; align-items: center; gap: 12px; color: var(--text); text-decoration: none; border-radius: 14px; }
 .food-card-rings { display: flex; gap: 6px; flex: none; }
 .food-card-ring { position: relative; display: grid; place-items: center; }
-.ring-num { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 0.6875rem; font-weight: 800; line-height: 1.05; }
-.ring-num small { font-size: 0.5625rem; font-weight: 700; color: var(--sec); }
 .food-card-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 16px; background: var(--food-tint); color: var(--text); flex: none; }
 .food-card-text { display: flex; flex-direction: column; min-width: 0; }
 .food-card-text small { color: var(--sec); font-size: 0.8125rem; font-weight: 600; overflow-wrap: anywhere; }
 .food-card-text .food-card-sub { color: var(--text); font-weight: 700; }
 .food-card-add { width: 48px; height: 48px; flex: none; border: 0; border-radius: var(--r-pill); background: var(--accent-block); color: var(--on-accent); display: grid; place-items: center; cursor: pointer; }
 .food-card-add:active, .pick-add:active { transform: scale(0.96); }
-/* The picker */
-.dialog.food-picker { min-height: 94dvh; max-height: 94dvh; display: flex; flex-direction: column; }
+
+/* The add sheet: drag handle, "Add food to Lunch ▾", search, filter chips, quick add, Frequent, rows, sticky footer */
+.dialog.food-picker { min-height: 94dvh; max-height: 94dvh; display: flex; flex-direction: column; padding-top: 8px; transition: transform 0.2s ease-out; }
+.dialog.food-picker.dragging { transition: none; }
 .dialog.food-picker .sheet-body { flex: 1; }
-.pick { display: flex; flex-direction: column; gap: 10px; flex: 1; }
-.pick-sec .seg-btn, .food-sections-seg .seg-btn { min-height: 44px; padding: 0 12px; }
-.pick-tabs { margin-bottom: 0; }
-.pick-tabs .seg-btn { min-height: 44px; }
+.sheet-handle { display: flex; justify-content: center; padding: 4px 0 8px; cursor: grab; touch-action: none; }
+.sheet-handle span { width: 40px; height: 5px; border-radius: var(--r-pill); background: var(--line); }
+.sheet-grip { touch-action: none; }
+.food-picker .sheet-head { gap: 8px; }
+.food-picker .sheet-head h2 { flex: none; font-size: 1.125rem; font-weight: 700; }
+.pick-to { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; min-width: 0; color: var(--sec); font-weight: 600; }
+.pick-to select { width: auto; min-width: 0; max-width: 100%; min-height: 44px; padding: 0 12px; border-radius: 14px; font-weight: 700; }
+.pick { display: flex; flex-direction: column; gap: 12px; flex: 1; min-width: 0; }
+.pick-search-box { position: relative; }
+.pick-search-ic { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; color: var(--sec); pointer-events: none; }
+.food-picker .pick-search { padding-left: 44px; border-radius: 14px; }
+.pick-tabs { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--gutter)); padding: 2px var(--gutter); }
+.pick-tabs::-webkit-scrollbar { display: none; }
 .pick-tabs[hidden] { display: none; }
-.pick-body { display: flex; flex-direction: column; gap: 10px; flex: 1; }
+.pick-filter { flex: none; min-height: 44px; padding: 0 16px; border: 0; border-radius: var(--r-pill); background: var(--well); color: var(--text); font: inherit; font-size: 0.875rem; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.pick-filter[aria-pressed="true"] { background: var(--accent-block); color: var(--on-accent); }
+.pick-body { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 0; }
+.food-sub { margin: 8px 0 0; font-size: 0.8125rem; font-weight: 700; color: var(--sec); text-transform: none; letter-spacing: 0.01em; }
+.pick-quick { border-radius: 16px; background: var(--well); }
+.pick-quick > summary { list-style: none; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 12px; font-weight: 700; cursor: pointer; border-radius: 16px; }
+.pick-quick > summary::-webkit-details-marker { display: none; }
+.pick-quick > summary .food-tile-ic { background: var(--card); width: 36px; height: 36px; }
+.pick-quick-chev { margin-left: auto; color: var(--sec); transition: transform 0.15s; }
+.pick-quick[open] .pick-quick-chev { transform: rotate(180deg); }
+.pick-quick-form { display: flex; flex-direction: column; gap: 12px; padding: 0 12px 12px; }
+.pick-quick-form .food-num, .pick-quick-form .food-text { background: var(--card); }
+.pick-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--gutter)); padding: 0 var(--gutter) 2px; scroll-snap-type: x proximity; }
+.pick-chips::-webkit-scrollbar { display: none; }
+.pick-chips .food-chip { flex: none; width: 152px; height: 60px; scroll-snap-align: start; }
+.pick-chips .food-chip-main { flex: 1; min-height: 60px; }
+.pick-chips .food-chip-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.pick-chips .food-chip-amt { min-height: 60px; }
 .pick-list { list-style: none; margin: 0; padding: 0; }
 .pick-list > li + li { border-top: 1px solid var(--line); }
-.pick-row { display: flex; align-items: center; gap: 6px; }
-.pick-main { flex: 1; min-width: 0; min-height: 56px; display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: 6px 2px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.pick-name { font-weight: 700; overflow-wrap: anywhere; }
+.pick-row { display: flex; align-items: center; gap: 8px; }
+.pick-main { flex: 1; min-width: 0; min-height: 64px; display: flex; align-items: center; gap: 12px; padding: 8px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.pick-text { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.pick-name { display: flex; align-items: flex-start; gap: 6px; max-width: 100%; font-weight: 700; font-size: 0.9375rem; line-height: 1.3; }
+.pick-title { min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.pick-name .pick-tag { flex: none; margin: 1px 0 0; }
 .pick-sub { font-size: 0.8125rem; color: var(--sec); font-weight: 600; overflow-wrap: anywhere; }
-.pick-add { width: 44px; height: 44px; flex: none; border: 0; border-radius: var(--r-pill); background: var(--food-tint); color: var(--text); display: grid; place-items: center; cursor: pointer; }
-/* 1.24: food packs. The pack's name as a small label after the food's name; the pack filter on the Foods tab. */
-.pick-pack { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: var(--r-pill); background: var(--well); color: var(--sec); font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.02em; vertical-align: 1px; white-space: nowrap; }
-.pick-detail-name .pick-pack { font-size: 0.75rem; vertical-align: 3px; }
+.pick-text .food-mchips { margin-top: 2px; }
+.pick-tag { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: var(--r-pill); background: var(--well); color: var(--sec); font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.02em; vertical-align: 1px; white-space: nowrap; }
+.pick-tag.mine { background: var(--accent-tint); color: var(--text); }
+.pick-add { width: 44px; height: 44px; flex: none; border: 0; border-radius: var(--r-pill); background: var(--accent-tint); color: var(--text); display: grid; place-items: center; cursor: pointer; }
+.pick-detail-name .pick-tag { font-size: 0.75rem; vertical-align: 3px; }
 .pick-packs { margin: 0; }
 .pick-packs .seg-btn { min-height: 44px; padding: 0 8px; }
-#ip-list .pick-pack { font-weight: 700; }
-.pick-create { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 16px; background: var(--well); }
+.pick-create { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 16px; background: var(--well); }
 .pick-create .food-num { background: var(--card); }
 .pick-detail { display: flex; flex-direction: column; gap: 12px; }
+.pick-detail-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .pick-back { align-self: flex-start; padding-left: 4px; }
-.pick-detail-name { font-size: 1.2rem; }
+.pick-detail-name { font-size: 1.125rem; font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
 .pick-manage { display: flex; flex-wrap: wrap; gap: 8px; }
 .pick-manage .btn { flex: 1 1 140px; }
-.pick-bar { position: sticky; bottom: calc(-20px - var(--safe-bottom)); margin: 6px calc(-1 * var(--gutter)) calc(-20px - var(--safe-bottom)); padding: 10px var(--gutter) calc(12px + var(--safe-bottom)); background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 8px; z-index: 1; }
+.pick-bar { position: sticky; bottom: calc(-20px - var(--safe-bottom)); margin: 8px calc(-1 * var(--gutter)) calc(-20px - var(--safe-bottom)); padding: 12px var(--gutter) calc(12px + var(--safe-bottom)); background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 8px; z-index: 1; }
 .pick-bar[hidden] { display: none; }
 .pick-bar-row { display: flex; align-items: center; gap: 8px; }
-.pick-sum { flex: 1; min-width: 0; display: flex; flex-direction: column; font-weight: 800; }
-.pick-sum small { font-size: 0.8125rem; color: var(--sec); font-weight: 600; }
+.pick-sum { flex: 1; min-width: 0; margin: 0; font-size: 0.9375rem; font-weight: 800; }
 .pick-save summary { min-height: 44px; display: flex; align-items: center; gap: 6px; color: var(--accent); font-weight: 700; cursor: pointer; }
 .pick-save-form { display: flex; gap: 8px; align-items: center; }
 .pick-save-form .food-text { flex: 1; min-width: 0; }
 .pick-saved .icon { width: 16px; height: 16px; vertical-align: -3px; }
+#ip-list .pick-pack { font-weight: 700; }
+.pick-pack { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: var(--r-pill); background: var(--well); color: var(--sec); font-size: 0.6875rem; font-weight: 700; vertical-align: 1px; white-space: nowrap; }
+
 /* Amounts */
 .food-qty { display: flex; flex-direction: column; gap: 8px; }
 .food-qty .label { font-weight: 700; font-size: 0.875rem; }
@@ -1457,41 +1586,59 @@ html[data-framed] body { display: none !important; }
 .food-sheet-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .food-sheet-actions .btn { flex: 1 1 140px; }
 .food-approx .icon { width: 16px; height: 16px; vertical-align: -3px; }
+/* The meal chooser: 4 across, 2 × 2 on narrow phones (never scrolls sideways). */
+.food-sections-seg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.food-sections-seg .seg-btn { min-width: 0; padding: 0 6px; min-height: 44px; }
+@media (max-width: 380px) { .food-sections-seg { grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: 18px; } .food-sections-seg .seg-btn { border-radius: 14px; } }
+
 /* Progress → Food */
-.food-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; }
-.food-tile { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 14px; background: var(--food-tint); min-width: 0; }
-.food-tile-v { font-size: 1.3rem; font-weight: 800; overflow-wrap: anywhere; }
-.food-tile-l { font-size: 0.75rem; font-weight: 600; color: var(--sec); }
+.food-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.food-tile { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-radius: 16px; background: var(--well); min-width: 0; }
+.food-tile-v { font-size: 1.25rem; font-weight: 800; overflow-wrap: anywhere; }
+.food-tile-l { font-size: 0.8125rem; font-weight: 600; color: var(--sec); }
 .food-sum-card .seg-wide { margin-bottom: 0; }
 .food-sum-card .seg-btn { min-height: 44px; }
 .food-chart { width: 100%; }
 .fc-stage { border-radius: 12px; }
 .fc-panel + .fc-panel { margin-top: 4px; }
-.fc-title { margin: 6px 0 2px; font-size: 0.8125rem; font-weight: 700; color: var(--sec); }
-.fc-readout { margin: 2px 0 6px; font-size: 0.875rem; font-weight: 700; min-height: 1.45em; }
-.food-chart .fc-bar { fill: var(--food); }
+.fc-title { margin: 8px 0 4px; font-size: 0.8125rem; font-weight: 700; color: var(--sec); }
+.fc-readout { margin: 4px 0 8px; font-size: 0.875rem; font-weight: 700; min-height: 1.45em; }
+.food-chart .fc-bar { fill: var(--accent); }
+.food-chart .fc-bar.over { fill: url(#fc-over-pat); stroke: var(--over); stroke-width: 1.5; }
+.food-chart .fc-over-bg { fill: var(--over); }
+.food-chart .fc-over-line { stroke: var(--over-soft); stroke-width: 2.5; }
 .food-chart .fc-avg { fill: none; stroke: var(--text); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.food-chart .fc-band { fill: var(--food); opacity: 0.16; }
+.food-chart .fc-band { fill: var(--protein-band); }
 .food-chart .fc-wline { fill: none; stroke: var(--text); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .food-chart .fc-wdot { fill: var(--text); stroke: var(--card); stroke-width: 2; }
-.food-chart .fc-dot.on { fill: var(--food); }
+.food-chart .fc-dot.on { fill: var(--accent); }
 .food-chart .fc-dot.off { fill: none; stroke: var(--sec); stroke-width: 1.5; }
 .food-chart .fc-label { fill: var(--text); font: 700 11px var(--font); font-variant-numeric: tabular-nums; }
-.fc-key-bar { background: var(--food); }
+.fc-key-bar { background: var(--accent); }
+.fc-key-over { background: repeating-linear-gradient(135deg, var(--over) 0 3px, var(--over-soft) 3px 6px); box-shadow: inset 0 0 0 1.5px var(--over); }
 .fc-key-avg { background: var(--text); }
 .fc-key-off { background: transparent; box-shadow: inset 0 0 0 1.5px var(--sec); }
 .food-chart-table { margin-top: 4px; }
 .food-empty { align-items: flex-start; }
-.food-empty > .icon { width: 32px; height: 32px; color: var(--food); }
-.fc-empty { font-size: 0.875rem; margin: 2px 0 6px; }
+.food-empty > .icon { width: 32px; height: 32px; color: var(--accent); }
+.fc-empty { font-size: 0.875rem; margin: 2px 0 8px; }
 .food-cut-needs { margin: 0; padding-left: 20px; color: var(--sec); font-size: 0.875rem; display: flex; flex-direction: column; gap: 4px; }
+/* The macro split donut, with its numbers as text beside it */
+.food-donut { margin: 0; display: flex; align-items: center; gap: 16px; }
+.fd-ring { flex: none; }
+.fd-ring svg { display: block; }
+.fd-track { stroke: var(--well); }
+.fd-seg { stroke: var(--protein); cursor: pointer; }
+.fd-seg.m-carbs { stroke: var(--carbs); }
+.fd-seg.m-fat { stroke: var(--fat); }
+.fd-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.fd-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.fd-item { width: 100%; min-height: 44px; display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; column-gap: 8px; padding: 2px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.fd-item strong { font-size: 1rem; font-weight: 800; }
+.fd-item small { grid-column: 2 / -1; font-size: 0.75rem; color: var(--sec); font-weight: 600; }
+.fd-readout { margin: 0; font-size: 0.8125rem; font-weight: 700; min-height: 1.45em; }
+@media (max-width: 380px) { .food-donut { flex-direction: column; align-items: stretch; } .fd-ring { align-self: center; } }
 @media (forced-colors: active) {
-  .food-band { border: 1px solid CanvasText; }
-  .food-strip-bar, .food-band .food-fill, .food-chip { forced-color-adjust: none; }
+  .food-strip-bar, .food-mbar-fill, .food-chip, .food-mchip, .food-fab { forced-color-adjust: none; }
+  .food-mcard, .food-tile, .pick-quick { border: 1px solid CanvasText; }
 }
-/* The meal chooser: 4 across, 2 × 2 on narrow phones (never scrolls sideways). */
-.food-sections-seg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.food-sections-seg .seg-btn { min-width: 0; padding: 0 6px; }
-@media (max-width: 380px) { .food-sections-seg { grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: 18px; } .food-sections-seg .seg-btn { border-radius: 14px; } }
-.food-entry-amt { white-space: nowrap; }
-.food-view .food-actions .btn { flex: 1 1 auto; white-space: nowrap; }

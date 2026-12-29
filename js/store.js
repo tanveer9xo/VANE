@@ -26,6 +26,7 @@ import {
   myFoods, visibleFoods, resetPackFoods as resetPackFoodsIn, packFoodChanges, foodEntry, markFoodUsed, autoFood, relogEntry, mealEntry, mealFromAdded, quickEntry,
 } from './food.js';
 import { loadCatalog, packFoods } from './foodpacks.js';
+import { macroTargets, dismissedOn, dismissKind } from './foodui.js';
 import { STARTER_FOODS } from './starterfoods.js';
 import { liftById } from './programs.js';
 import { syncProgram, patchSession, startFollowing, stopFollowing } from './follow.js';
@@ -622,6 +623,37 @@ export async function restoreEntry(date, { entry, index }) {
   list.splice(Math.min(index, list.length), 0, entry);
   await setDayEntries(date, list);
 }
+/** 1.24.1: a copy of one entry, right after it in the same section. → { entry, undo } */
+export async function duplicateEntry(date, id) {
+  const list = entriesOn(date);
+  const i = list.findIndex((e) => e.id === id);
+  if (i < 0) return null;
+  if (list.length >= FOOD_LIMITS.entriesPerDay) throw new Error(`A day holds up to ${FOOD_LIMITS.entriesPerDay} entries.`);
+  const [copy] = copyEntries([list[i]]);
+  await setDayEntries(date, [...list.slice(0, i + 1), copy, ...list.slice(i + 1)]);
+  return { entry: copy, undo: () => deleteEntry(date, copy.id) };
+}
+/** 1.24.1: bodyweight for the fat floor: the weight Settings → Nutrition uses, else the latest weigh-in. → kg | null */
+export function bodyweightKg() {
+  if (state.nutrition?.weightKg > 0) return state.nutrition.weightKg;
+  const w = bodyEntries().filter((e) => e.weight > 0).at(-1);
+  return w ? w.weight : null;
+}
+/** 1.24.1: carbs and fat targets, derived from the calorie target (foodui.js). */
+export const macroTargetsNow = () => macroTargets(foodTargetsNow(), { weightKg: bodyweightKg() });
+/**
+ * 1.24.1: the insight card's dismissals, kept for the day on this phone only (localStorage, like the appearance setting):
+ * not part of your data, so never in a backup. Private mode: kept while the app is open.
+ */
+const INSIGHT_KEY = 'vane-food-insight';
+let insightMemo = null;
+const readInsight = () => { try { return JSON.parse(localStorage.getItem(INSIGHT_KEY)) ?? insightMemo; } catch { return insightMemo; } };
+export const insightDismissed = (date) => dismissedOn(readInsight(), date);
+export function dismissInsight(date, kind) {
+  insightMemo = dismissKind(readInsight(), date, kind);
+  try { localStorage.setItem(INSIGHT_KEY, JSON.stringify(insightMemo)); } catch { /* blocked: the memo keeps it for now */ }
+}
+
 /** Copy one day's entries onto another (added after what's there). → the copies */
 export async function copyDay(from, to) {
   const copies = copyEntries(entriesOn(from));

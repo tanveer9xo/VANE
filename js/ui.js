@@ -165,21 +165,59 @@ export function dialog({ title, message, buttons }) {
  * Bottom sheet for richer content. build(close) returns the body nodes; close(value) resolves.
  * Resolves to the value passed to close(), or null on Esc / backdrop / Cancel.
  */
-export function sheet({ title, build, label, cls = '' }) {
+export function sheet({ title, build, label, cls = '', head = null, handle = false }) {
   return new Promise((resolve) => {
     let result = null;
     const dlg = h('dialog', { class: `dialog sheet ${cls}`.trim(), 'aria-label': label ?? title });
     const close = (v = null) => { result = v; dlg.close(); };
-    dlg.append(
-      h('div', { class: 'sheet-head' },
-        h('h2', {}, title),
-        h('button', { class: 'btn small subtle', type: 'button', onclick: () => close(null) }, 'Close')),
+    // 1.24.1: `head` = a control beside the title; `handle` = a drag handle, and a swipe down on it (or the title row)
+    // closes the sheet (Escape and Close still do).
+    const top = h('div', { class: 'sheet-head' },
+      h('h2', {}, title), head,
+      h('button', { class: 'btn small subtle', type: 'button', onclick: () => close(null) }, 'Close'));
+    fill(dlg,
+      handle ? h('div', { class: 'sheet-handle', 'aria-hidden': 'true' }, h('span', {})) : null,
+      top,
       h('div', { class: 'sheet-body' }, build(close)));
+    if (handle) swipeToClose(dlg, [dlg.firstChild, top], () => close(null));
     dlg.addEventListener('click', (e) => { if (e.target === dlg) close(null); }); // tap the backdrop
     dlg.addEventListener('close', () => { dlg.remove(); resolve(result); });
     document.body.append(dlg);
     dlg.showModal();
   });
+}
+
+/** Drag a sheet down by its handle or title row: past 90 px (or a quick flick) it closes, else it springs back. */
+function swipeToClose(dlg, grips, onClose) {
+  let y0 = null;
+  let t0 = 0;
+  let dy = 0;
+  const skip = (t) => t.closest('button, a, input, select, textarea, label');
+  const move = (e) => {
+    if (y0 == null) return;
+    dy = Math.max(0, e.clientY - y0);
+    dlg.style.transform = dy ? `translateY(${dy}px)` : '';
+  };
+  const end = () => {
+    if (y0 == null) return;
+    const fast = dy > 40 && dy / Math.max(1, performance.now() - t0) > 0.6;
+    y0 = null;
+    dlg.classList.remove('dragging');
+    if (dy > 90 || fast) { onClose(); return; }
+    dlg.style.transform = '';
+  };
+  for (const g of grips) {
+    g.classList.add('sheet-grip');
+    g.addEventListener('pointerdown', (e) => {
+      if (skip(e.target) || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      y0 = e.clientY; t0 = performance.now(); dy = 0;
+      dlg.classList.add('dragging');
+      try { g.setPointerCapture?.(e.pointerId); } catch { /* a pointer the page can't capture: moves still arrive here */ }
+    });
+    g.addEventListener('pointermove', move);
+    g.addEventListener('pointerup', end);
+    g.addEventListener('pointercancel', () => { dy = 0; end(); });
+  }
 }
 
 export async function confirmDialog({ title, message, confirmLabel = 'OK', danger = false }) {

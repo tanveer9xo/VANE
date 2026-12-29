@@ -30,6 +30,13 @@ export const MACRO_COLORS = {
   light: { carbs: '#A3650E', fat: '#137A73' },
   dark: { carbs: '#D9A04E', fat: '#4DB8AC' },
 };
+// 1.24.1: the food screens' other colours: over target (amber, also striped or in words, never colour alone; kept apart
+// from carbs and from the danger red) and the meal sections' dots (decoration: each has its name beside it).
+// css/styles.css carries these (--over, --sec-breakfast …); a test checks contrast and that they match.
+export const FOOD_COLORS = {
+  light: { over: '#B45309', breakfast: '#2B7BB9', lunch: '#2F8A4A', snacks: '#B8437A' },
+  dark: { over: '#F59E0B', breakfast: '#6FB3E8', lunch: '#6CCB8A', snacks: '#F08DB8' },
+};
 /** The 8 assignable colours, in order (same as PALETTE_KEYS in types.js). */
 export const PALETTE = ['red', 'blue', 'gold', 'green', 'violet', 'orange', 'cyan', 'pink'].map((k) => SESSION_COLORS[k].base);
 // Class names before v7 (a rest timer saved by 1.8 may still carry one).

@@ -5,6 +5,7 @@ import { h, icon, toast, confirmDialog } from '../ui.js';
 import * as store from '../store.js';
 import { foodRows, FOOD_CSV_HEADER } from '../food.js';
 import { PACKS, USDA_CREDIT } from '../foodpacks.js';
+import { foodCategory, categoryIcon } from '../foodui.js';
 import { csvField } from '../csv.js';
 import { todayISO, formatDayTitle, relativeDay } from '../dates.js';
 
@@ -30,24 +31,38 @@ export function macroText(t, proteinOnly = po()) {
 }
 
 /**
- * A ring: how much of a target is eaten, with the number beside it as text (the ring is decoration). Past the target
- * the ring is full and dashed, so "over" never relies on colour.  → <span class="food-ring">
+ * A ring: how much of a target is eaten, with the number beside it as text (the ring is decoration). 1.24.1: rounded
+ * ends; past the target the ring is complete and amber (the words "120 over" beside it say so too, not colour alone).
+ * `animate` draws it in once (none under reduced motion).  → <span class="food-ring">
  */
-export function ring(frac, { size = 64, stroke = 7, cls = '', over = false } = {}) {
+export function ring(frac, { size = 64, stroke = 7, cls = '', over = false, animate = false } = {}) {
   const NS = 'http://www.w3.org/2000/svg';
   const mk = (tag, attrs) => { const el = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v)); return el; };
   const r = (size - stroke) / 2;
-  const c = 2 * Math.PI * r;
-  const f = Math.max(0, Math.min(1, frac ?? 0));
+  const f = over ? 1 : Math.max(0, Math.min(1, frac ?? 0));
   const svg = mk('svg', { viewBox: `0 0 ${size} ${size}`, width: size, height: size, 'aria-hidden': 'true', focusable: 'false' });
   svg.append(mk('circle', { cx: size / 2, cy: size / 2, r, class: 'ring-track', 'stroke-width': stroke, fill: 'none' }));
   if (f > 0) {
     svg.append(mk('circle', {
-      cx: size / 2, cy: size / 2, r, class: `ring-arc${over ? ' over' : ''}`, 'stroke-width': stroke, fill: 'none', 'stroke-linecap': over ? 'butt' : 'round',
-      'stroke-dasharray': over ? `${(c / 24).toFixed(2)} ${(c / 48).toFixed(2)}` : `${(f * c).toFixed(2)} ${c.toFixed(2)}`, transform: `rotate(-90 ${size / 2} ${size / 2})`,
+      cx: size / 2, cy: size / 2, r, class: `ring-arc${over ? ' over' : ''}${animate ? ' draw' : ''}`, 'stroke-width': stroke, fill: 'none', 'stroke-linecap': f >= 1 ? 'butt' : 'round',
+      pathLength: 100, 'stroke-dasharray': f >= 1 ? '100 0' : `${(f * 100).toFixed(2)} 100`, transform: `rotate(-90 ${size / 2} ${size / 2})`,
     }));
   }
   return h('span', { class: `food-ring ${cls}`.trim(), style: `width:${size}px;height:${size}px` }, svg);
+}
+
+/** 1.24.1: a food's small rounded icon tile (its category glyph; decoration, the name says what it is). */
+export const foodTile = (item) => h('span', { class: 'food-tile-ic', dataset: { cat: foodCategory(item) }, 'aria-hidden': 'true' }, icon(categoryIcon(item)));
+
+/**
+ * 1.24.1: macro chips, "4P 28C 12F": each in its macro's colour AND with its letter (so never colour only); one read as
+ * words for screen readers. Only the numbers that are known; protein only in protein-only mode.
+ */
+export function macroChips(t, proteinOnly = po()) {
+  const parts = [['p', 'P', 'protein', t.protein], ...(proteinOnly ? [] : [['c', 'C', 'carbs', t.carbs], ['f', 'F', 'fat', t.fat]])].filter(([, , , v]) => v != null);
+  if (!parts.length) return null;
+  return h('span', { class: 'food-mchips num', role: 'img', 'aria-label': parts.map(([, , name, v]) => `${name} ${one.format(v)} g`).join(', ') },
+    parts.map(([k, letter, , v]) => h('span', { class: `food-mchip m-${k}`, 'aria-hidden': 'true' }, `${v > 0 && v < 1 ? one.format(v) : int.format(Math.round(v))}${letter}`)));
 }
 
 /** "Thu 24 Dec, today". */

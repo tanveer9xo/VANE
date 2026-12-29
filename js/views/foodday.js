@@ -1,76 +1,95 @@
-// The Food screen (1.22, redesigned in 1.23): #/food/YYYY-MM-DD. Top to bottom: a header band in the Food colour (the
-// date, "1,840 kcal left" with a ring and "Target 2,150, edit", protein against its labelled range), this week's strip,
-// quick add (kcal + protein + Add), Frequent chips, the day's entries by section (each with its own +), and copying a day
-// when there is something to copy. Adding goes through the picker (foodpicker.js).
+// The Food screen (1.22, redesigned in 1.23, finished in 1.24.1): #/food/YYYY-MM-DD. Top to bottom:
+//   1. the title row: back, "Food", and a ⋯ menu (Copy yesterday, Copy day to…, Edit targets: each only when it applies)
+//   2. the summary: the date pill with arrows, a calorie ring with what's left in the middle, and Eaten / Target /
+//      Remaining beside it (over the target: the ring completes, amber, "120 over")
+//   3. the macro row: Protein (with its low–high range marked and labelled), Carbs and Fat, each "98 / 155 g" and a bar
+//   4. at most one insight card (local rules, foodui.js), dismissible for the day
+//   5. the meals: Breakfast, Lunch, Snacks, Dinner. One-line headers (dot, name, kcal, +); an empty one is one quiet row.
+//      Each entry: its category tile, name (2 lines at most), "1 serving, 250 kcal", macro chips, kcal, a −/+ stepper and ⋯
+//   6. this week: slim bars, today outlined, over-target bars amber AND outlined, the dashed target line, one caption
+//   7. a floating + (above the bottom nav) that opens the add sheet (foodpicker.js), where quick add and Frequent now live
 import { h, icon, toast, sheet, fill } from '../ui.js';
 import * as store from '../store.js';
 import {
-  dayTotals, entryTotals, lineText, normalizeEntry, groupBySection, sectionOf, sectionAt, SECTIONS, SECTION_LABELS, kcalLeft, proteinLeft,
-  weekStrip, weekCaption, frequentItems, readQuickAdd, FOOD_LIMITS, ingredientFromLine, lineFromIngredient, qtyText,
+  dayTotals, entryTotals, lineText, normalizeEntry, groupBySection, sectionOf, sectionAt, SECTIONS, SECTION_LABELS,
+  weekStrip, weekCaption, ingredientFromLine, lineFromIngredient, qtyText,
 } from '../food.js';
-import { totalsText, dayLabel, int, one, po, ring } from './food.js';
+import { ringState, stepServings, canStep, withServings, foodInsight } from '../foodui.js';
+import { dayLabel, int, one, po, ring, foodTile, macroChips } from './food.js';
 import { quickAddSheet, mealSheet, dateSheet, targetSheet, qtySheet } from './foodsheets.js';
 import { openPicker } from './foodpicker.js';
-import { chipList, loggedToast } from './foodcard.js';
+import { loggedToast } from './foodcard.js';
 import { todayISO, addDays, isValidISODate, formatDayTitle, formatShort, parseISODate } from '../dates.js';
 
 const weekday = (d) => parseISODate(d).toLocaleDateString(undefined, { weekday: 'short' });
+const nowMinutes = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
 
 export function renderFood(root, dateArg) {
   const date = isValidISODate(dateArg) ? dateArg : todayISO();
   const view = h('div', { class: 'view food-view' });
   root.append(view);
+  const backTo = h('a', { class: 'icon-btn', href: `#/day/${date}`, 'aria-label': 'Back to the day' }, icon('chevL'));
   if (!store.foodOn()) {
-    view.append(h('header', { class: 'topbar' }, h('a', { class: 'icon-btn', href: `#/day/${date}`, 'aria-label': 'Back to the day' }, icon('chevL')), h('div', { class: 'topbar-title' }, h('h1', { tabindex: '-1' }, 'Food'))),
+    view.append(h('header', { class: 'topbar' }, backTo, h('div', { class: 'topbar-title' }, h('h1', { tabindex: '-1' }, 'Food'))),
       h('section', { class: 'card' }, h('p', {}, 'The food log is off.'), h('a', { class: 'btn primary', href: '#/settings/food' }, 'Turn it on in Settings')));
     return undefined;
   }
-  const open = new Set(); // expanded entries
+  const open = new Set(); // entries showing their ingredient lines
+  let firstDraw = true; // the ring draws in once, on arrival
   const go = (d) => location.replace(`#/food/${d}`);
-  // Slots, so the quick-add form (and the keyboard on it) survives every redraw.
   const slot = (id) => h('div', { class: 'food-slot', id });
-  const s = { band: slot('food-band-slot'), strip: slot('food-strip-slot'), freq: slot('food-freq-slot'), secs: slot('food-secs-slot'), copy: slot('food-copy-slot') };
-  const quick = quickCard();
+  const s = { band: slot('food-band-slot'), macros: slot('food-macros-slot'), insight: slot('food-insight-slot'), secs: slot('food-secs-slot'), strip: slot('food-strip-slot') };
+  const menuBtn = h('button', { class: 'icon-btn', type: 'button', id: 'food-menu', 'aria-label': 'More: copy a day, targets', 'aria-haspopup': 'dialog', dataset: { fkey: 'menu' }, onclick: () => menu() }, icon('more'));
+  const fab = h('button', { class: 'food-fab', type: 'button', id: 'food-fab', 'aria-label': 'Add food', dataset: { fkey: 'fab' }, onclick: () => pick(sectionAt()) }, icon('plus'));
   view.append(
-    h('header', { class: 'topbar' },
-      h('a', { class: 'icon-btn', href: `#/day/${date}`, 'aria-label': 'Back to the day' }, icon('chevL')),
-      h('div', { class: 'topbar-title' }, h('h1', { tabindex: '-1' }, 'Food'))),
-    s.band, s.strip, quick.el, s.freq, s.secs, s.copy);
+    h('header', { class: 'topbar food-top' }, backTo, h('div', { class: 'topbar-title' }, h('h1', { tabindex: '-1' }, 'Food')), menuBtn),
+    s.band, s.macros, s.insight, s.secs, s.strip, fab);
 
   function draw(focusSel = null) {
-    const keep = focusSel ?? (document.activeElement?.dataset?.fkey && !quick.el.contains(document.activeElement) ? `[data-fkey="${CSS.escape(document.activeElement.dataset.fkey)}"]` : null);
+    const keep = focusSel ?? (document.activeElement?.dataset?.fkey ? `[data-fkey="${CSS.escape(document.activeElement.dataset.fkey)}"]` : null);
     fill(s.band, band());
-    fill(s.strip, strip());
-    fill(s.freq, frequent());
+    fill(s.macros, macroRow());
+    fill(s.insight, insight());
     fill(s.secs, sections());
-    fill(s.copy, copyActions() ?? '');
-    quick.paint();
+    fill(s.strip, strip());
+    firstDraw = false;
     if (keep) view.querySelector(keep)?.focus({ preventScroll: true });
   }
   const pick = async (section) => { await openPicker({ date, section }); draw(); };
 
-  // ---------- a) the header band ----------
+  // ---------- 1. the ⋯ menu ----------
+  function menu() {
+    const y = addDays(date, -1);
+    const hasY = store.entriesOn(y).length > 0;
+    const has = store.entriesOn(date).length > 0;
+    return sheet({
+      title: 'Food',
+      build: (close) => h('div', { class: 'menu', id: 'food-menu-list' },
+        hasY ? h('button', { class: 'menu-item', type: 'button', id: 'food-copy-y', onclick: () => { close(); copyYesterday(); } }, icon('copy'), h('span', {}, date === todayISO() ? 'Copy yesterday' : `Copy ${formatDayTitle(y)}`)) : null,
+        has ? h('button', { class: 'menu-item', type: 'button', id: 'food-copy-to', onclick: () => { close(); copyTo(); } }, icon('calendar'), h('span', {}, 'Copy day to…')) : null,
+        h('button', { class: 'menu-item', type: 'button', id: 'food-edit-targets', onclick: () => { close(); editTargets(); } }, icon('target'), h('span', {}, 'Edit targets'))),
+    });
+  }
+  const editTargets = async () => { if (await targetSheet()) { draw('#food-target'); toast('Targets saved'); } };
+
+  // ---------- 2. the summary ----------
   function band() {
     const t = dayTotals(store.entriesOn(date));
     const tg = store.foodTargetsNow();
     const proteinOnly = po();
-    const left = kcalLeft(t.kcal, tg.kcal);
-    const pLeft = proteinLeft(t.protein, tg);
-    const editTarget = async () => { if (await targetSheet()) { draw('#food-target'); toast('Target saved'); } };
-    const targetLink = (text) => h('button', { class: 'food-band-link', type: 'button', id: 'food-target', dataset: { fkey: 'target' }, onclick: editTarget }, text);
-    const kcalTargetText = tg.kcal ? `Target ${int.format(tg.kcal)}, edit` : 'Set a calorie target';
-    const main = proteinOnly
-      ? h('div', { class: 'food-band-main' },
-        h('div', { class: 'food-band-text' },
-          h('p', { class: 'food-big num', id: 'food-left' }, tg.protein ? (pLeft > 0 ? `${one.format(pLeft)} g protein to go` : 'Protein target reached') : `${one.format(t.protein)} g protein`),
-          h('p', { class: 'food-band-line' }, targetLink(tg.protein ? `Target ${int.format(tg.protein.lo)} g, edit` : 'Set a protein target'))))
-      : h('div', { class: 'food-band-main' },
-        tg.kcal ? h('span', { class: 'food-band-ring' }, ring(t.kcal / tg.kcal, { size: 84, stroke: 9, over: !!left?.over }),
-          h('span', { class: 'ring-num num', 'aria-hidden': 'true' }, int.format(t.kcal), h('small', {}, 'eaten'))) : null,
-        h('div', { class: 'food-band-text' },
-          h('p', { class: 'food-big num', id: 'food-left' }, left ? `${int.format(left.value)} kcal ${left.over ? 'over' : 'left'}` : `${int.format(t.kcal)} kcal eaten`),
-          left ? h('p', { class: 'sr-only' }, `${int.format(t.kcal)} kcal eaten`) : null,
-          h('p', { class: 'food-band-line' }, targetLink(kcalTargetText))));
+    // Protein-only mode: the ring is protein against the low end of its range.
+    const eaten = proteinOnly ? t.protein : t.kcal;
+    const target = proteinOnly ? tg.protein?.lo ?? null : tg.kcal;
+    const unit = proteinOnly ? 'g' : 'kcal';
+    const fmt = (n) => (proteinOnly ? one.format(n) : int.format(n));
+    const st = ringState(eaten, target);
+    const centre = h('span', { class: 'ring-num food-ring-num', id: 'food-left', 'aria-hidden': 'true' },
+      h('strong', { class: 'num' }, fmt(st ? (st.over ? st.by : st.remaining) : eaten)),
+      h('small', {}, `${unit} ${st ? (st.over ? 'over' : 'left') : 'eaten'}`));
+    const said = st
+      ? `${fmt(eaten)} of ${fmt(target)} ${unit}${proteinOnly ? ' protein' : ''}: ${st.over ? `${fmt(st.by)} over` : `${fmt(st.remaining)} left`}`
+      : `${fmt(eaten)} ${unit}${proteinOnly ? ' protein' : ''} eaten, no target`;
+    const stat = (id, label, value) => h('div', { class: 'food-stat', id }, h('dt', {}, label), h('dd', { class: 'num' }, value));
     return h('section', { class: 'card food-band', id: 'food-band', 'aria-label': `Food on ${formatDayTitle(date)}` },
       h('nav', { class: 'food-datenav', 'aria-label': 'Day' },
         h('button', { class: 'icon-btn food-day-step', type: 'button', 'aria-label': `Previous day, ${formatDayTitle(addDays(date, -1))}`, dataset: { fkey: 'prev' }, onclick: () => go(addDays(date, -1)) }, icon('chevL')),
@@ -79,178 +98,164 @@ export function renderFood(root, dateArg) {
           onclick: async () => { const d = await dateSheet({ title: 'Go to a day', value: date }); if (d) go(d); },
         }, h('span', {}, dayLabel(date))),
         h('button', { class: 'icon-btn food-day-step', type: 'button', 'aria-label': `Next day, ${formatDayTitle(addDays(date, 1))}`, dataset: { fkey: 'next' }, onclick: () => go(addDays(date, 1)) }, icon('chevR'))),
-      main,
-      proteinBar(t.protein, tg),
-      // Carbs and fat (only when logged): amber and teal, each with its label and number.
-      t.carbs || t.fat ? h('p', { class: 'food-macros', id: 'food-macros' },
-        [['carbs', 'Carbs', t.carbs], ['fat', 'Fat', t.fat]].filter(([, , v]) => v).map(([k, label, v]) => h('span', { class: `food-macro ${k}`, dataset: { macro: k } },
-          h('span', { class: 'food-macro-dot', 'aria-hidden': 'true' }), `${label} `, h('strong', { class: 'num' }, `${one.format(v)} g`)))) : null,
+      h('div', { class: `food-sum${st?.over ? ' over' : ''}` },
+        h('span', { class: 'food-sum-ring', role: 'img', 'aria-label': said },
+          ring(st ? st.frac : 0, { size: 112, stroke: 12, over: !!st?.over, animate: firstDraw }), centre),
+        h('dl', { class: 'food-stats' },
+          stat('food-eaten', 'Eaten', `${fmt(eaten)} ${unit}`),
+          h('div', { class: 'food-stat', id: 'food-target-stat' }, h('dt', {}, 'Target'),
+            h('dd', { class: 'num' }, h('button', {
+              class: 'food-stat-btn', type: 'button', id: 'food-target', dataset: { fkey: 'target' }, onclick: editTargets,
+              'aria-label': target ? `Target ${fmt(target)} ${unit}, edit` : 'Set a target',
+            }, target ? `${fmt(target)} ${unit}` : 'Set'))),
+          stat('food-remaining', st?.over ? 'Over' : 'Remaining', st ? `${fmt(st.over ? st.by : st.remaining)} ${unit}` : '–'))),
       tg.floorNote ? h('p', { class: 'food-band-note', id: 'food-floor' }, icon('info'), ' ', tg.floorNote) : null,
-      !tg.kcal && !tg.protein ? h('p', { class: 'food-band-note' }, 'No targets yet: set one above, or switch on Nutrition in Settings for an estimate.') : null);
+      !tg.kcal && !tg.protein ? h('p', { class: 'food-band-note', id: 'food-no-target' }, 'No targets yet: tap Set, or switch on Nutrition in Settings for an estimate.') : null);
   }
 
-  /** Protein against its range: the bar runs past the high end; both ends are marked AND labelled with their numbers. */
-  function proteinBar(value, tg) {
-    if (!tg.protein) return h('p', { class: 'food-band-line num', id: 'food-protein' }, `Protein ${one.format(value)} g`);
-    const { lo, hi } = tg.protein;
-    const togo = Math.max(0, lo - value);
-    const head = `${one.format(value)} of ${int.format(lo)}${hi !== lo ? `–${int.format(hi)}` : ''} g${togo > 0 ? `, ${one.format(togo)} g to go` : ''}`;
-    const max = Math.max(hi * 1.15, value, 1);
-    const pct = (v) => Math.min(100, (v / max) * 100);
-    const close = hi !== lo && pct(hi) - pct(lo) < 14;
-    const marks = hi !== lo && !close
-      ? [['lo', lo, `${int.format(lo)}`], ['hi', hi, `${int.format(hi)}`]]
-      : [['lo', lo, hi !== lo ? `${int.format(lo)}–${int.format(hi)}` : `${int.format(lo)}`]];
-    return h('div', { class: 'food-protein', id: 'food-protein' },
-      h('div', { class: 'food-protein-head' }, h('span', {}, 'Protein'), h('span', { class: 'num', id: 'food-protein-text' }, head)),
-      h('div', {
-        class: 'food-track', role: 'progressbar', 'aria-label': 'Protein', 'aria-valuemin': '0', 'aria-valuemax': String(lo), 'aria-valuenow': String(Math.min(value, lo)),
-        'aria-valuetext': `${head}${hi !== lo ? `. Target range ${lo} to ${hi} g` : ''}`,
-      },
-      h('span', { class: `food-fill${value >= lo ? ' reached' : ''}`, style: `width:${pct(value)}%` }),
-      h('span', { class: 'food-mark', style: `left:${pct(lo)}%` }),
-      hi !== lo ? h('span', { class: 'food-mark', style: `left:${pct(hi)}%` }) : null),
-      h('div', { class: 'food-mark-labels', 'aria-hidden': 'true' }, marks.map(([k, v, label]) => {
-        const at = close && hi !== lo ? (pct(lo) + pct(hi)) / 2 : pct(v);
-        return h('span', { class: `food-mark-label${at > 88 ? ' end' : at < 12 ? ' start' : ''}`, dataset: { mark: k }, style: `left:${at}%` }, label);
-      })));
-  }
-
-  // ---------- b) this week ----------
-  function strip() {
+  // ---------- 3. the macro row ----------
+  function macroRow() {
+    const t = dayTotals(store.entriesOn(date));
     const tg = store.foodTargetsNow();
-    const today = todayISO();
+    const mt = store.macroTargetsNow();
     const proteinOnly = po();
-    const w = weekStrip(store.state.foodLog, date, { weekStartsOn: store.state.settings.weekStartsOn, today, target: proteinOnly ? null : tg.kcal });
-    const pmax = Math.max(tg.protein?.hi ?? 0, ...w.days.map((d) => d.protein ?? 0)) * 1.1 || 1;
-    const targetFrac = proteinOnly ? (tg.protein ? tg.protein.lo / pmax : null) : w.targetFrac;
-    return h('section', { class: 'card food-strip', id: 'food-strip', 'aria-labelledby': 'food-strip-h' },
-      h('div', { class: 'food-strip-head' },
-        h('h2', { id: 'food-strip-h' }, w.thisWeek ? 'This week' : `Week of ${formatShort(w.start, today)}`)),
-      h('div', { class: 'food-strip-plot' },
-        // One dashed target line across the plot only (first bar to last), drawn above the columns, with its label.
-        targetFrac != null ? h('span', { class: 'food-strip-target', id: 'food-strip-target', 'aria-hidden': 'true', style: `top:calc(6px + 64px * ${(1 - Math.min(1, targetFrac)).toFixed(4)})` },
-          h('span', { class: 'food-strip-target-label num' }, proteinOnly ? `Target ${int.format(tg.protein.lo)} g` : `Target ${int.format(tg.kcal)}`)) : null,
-        h('div', { class: 'food-strip-cols', role: 'list' }, w.days.map((d) => {
-          const frac = proteinOnly ? (d.logged ? d.protein / pmax : null) : d.frac;
-          const v = proteinOnly ? (d.logged ? `${one.format(d.protein)} g protein` : null) : (d.logged ? `${int.format(d.kcal)} kcal, ${one.format(d.protein)} g protein` : null);
-          return h('div', { role: 'listitem', class: 'food-strip-item' }, h('button', {
-            type: 'button', class: `food-strip-day${d.isToday ? ' today' : ''}${d.selected ? ' selected' : ''}${d.logged ? '' : ' none'}`,
-            'aria-current': d.selected ? 'date' : null, dataset: { day: d.date, fkey: `strip-${d.date}` },
-            'aria-label': `${formatDayTitle(d.date)}${d.isToday ? ', today' : ''}: ${v ?? 'not logged'}`,
-            onclick: () => { if (d.date !== date) go(d.date); },
-          },
-          h('span', { class: 'food-strip-box', 'aria-hidden': 'true' },
-            frac != null ? h('span', { class: 'food-strip-bar', style: `height:${Math.max(4, Math.min(100, frac * 100))}%` }) : h('span', { class: 'food-strip-empty' })),
-          h('span', { class: 'food-strip-label', 'aria-hidden': 'true' }, weekday(d.date).slice(0, 3)),
-          h('span', { class: 'food-strip-num num', 'aria-hidden': 'true' }, d.logged ? (proteinOnly ? one.format(d.protein) : (d.kcal >= 1000 ? `${one.format(d.kcal / 1000)}k` : int.format(d.kcal))) : '–')));
-        }))),
-      h('p', { class: 'fine num', id: 'food-strip-cap' }, weekCaption(w, { proteinOnly, int: (n) => int.format(n), one: (n) => one.format(n) })));
+    const g0 = (v) => int.format(Math.round(v));
+    const head = (label) => h('p', { class: 'food-mcard-head' }, h('span', { class: 'food-mdot', 'aria-hidden': 'true' }), label);
+    const value = (v, target) => h('p', { class: 'food-mcard-v num' }, h('strong', {}, g0(v)), h('span', {}, target ? ` / ${int.format(target)} g` : ' g'));
+    const card = (key, label, v, target) => h('div', { class: `food-mcard m-${key}`, id: `food-${key}`, dataset: { macro: key } },
+      head(label), value(v, target),
+      target
+        ? h('div', { class: 'food-mbar', role: 'progressbar', 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': String(target), 'aria-valuenow': String(Math.min(Math.round(v), target)), 'aria-valuetext': `${g0(v)} of ${int.format(target)} g` },
+          h('span', { class: 'food-mbar-fill', style: `width:${Math.min(100, (v / target) * 100)}%` }))
+        : h('p', { class: 'food-mcard-none' }, 'no target'));
+    // Protein: the bar runs past the high end; the range is shaded, marked at both ends and labelled ("140–180").
+    function protein() {
+      const p = t.protein;
+      if (!tg.protein) return card('protein', 'Protein', p, null);
+      const { lo, hi } = tg.protein;
+      const max = Math.max(hi * 1.15, p, 1);
+      const pc = (v) => Math.min(100, (v / max) * 100);
+      const range = hi !== lo ? `${int.format(lo)}–${int.format(hi)}` : null;
+      return h('div', { class: 'food-mcard m-protein', id: 'food-protein', dataset: { macro: 'protein' } },
+        head('Protein'),
+        h('p', { class: 'food-mcard-v num', id: 'food-protein-text' }, h('strong', {}, g0(p)), h('span', {}, ` / ${int.format(lo)} g`)),
+        h('div', {
+          class: 'food-mbar', role: 'progressbar', 'aria-label': 'Protein', 'aria-valuemin': '0', 'aria-valuemax': String(lo), 'aria-valuenow': String(Math.min(Math.round(p), lo)),
+          'aria-valuetext': `${g0(p)} of ${int.format(lo)} g${range ? `, target range ${lo} to ${hi} g` : ''}`,
+        },
+        range ? h('span', { class: 'food-mbar-band', style: `left:${pc(lo)}%;width:${pc(hi) - pc(lo)}%` }) : null,
+        h('span', { class: 'food-mbar-fill', style: `width:${pc(p)}%` }),
+        h('span', { class: 'food-mbar-mark', style: `left:${pc(lo)}%` }),
+        range ? h('span', { class: 'food-mbar-mark', style: `left:${pc(hi)}%` }) : null),
+        h('p', { class: 'food-mbar-label num', id: 'food-protein-range', 'aria-hidden': 'true' }, range ?? int.format(lo)));
+    }
+    return h('div', { class: `food-macro-row${proteinOnly ? ' protein-only' : ''}`, id: 'food-macros' },
+      protein(),
+      proteinOnly ? null : [card('carbs', 'Carbs', t.carbs, mt.carbs), card('fat', 'Fat', t.fat, mt.fat)]);
   }
 
-  // ---------- c) quick add ----------
-  function quickCard() {
-    let section = null; // chosen under More; else from the time of day
-    const num = (id, placeholder, label) => h('input', { id, class: 'food-num', type: 'text', inputmode: 'decimal', autocomplete: 'off', enterkeyhint: 'done', placeholder, 'aria-label': label });
-    const kcal = num('fq-kcal', 'kcal', 'Calories, kcal');
-    const protein = num('fq-protein', 'g', 'Protein, g');
-    const carbs = num('fq-carbs', 'g', 'Carbs, g');
-    const fat = num('fq-fat', 'g', 'Fat, g');
-    const name = h('input', { id: 'fq-name', class: 'food-text', type: 'text', maxlength: String(FOOD_LIMITS.name), autocomplete: 'off', enterkeyhint: 'done', placeholder: 'e.g. Paneer tikka' });
-    const err = h('p', { class: 'food-err', id: 'fq-err', role: 'alert', hidden: true });
-    const secBtns = SECTIONS.map((x) => h('button', { type: 'button', class: 'seg-btn', dataset: { section: x }, onclick: () => { section = x; paintSec(); } }, SECTION_LABELS[x]));
-    const paintSec = () => secBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.section === (section ?? sectionAt()))));
-    const fields = h('div', { class: 'food-quick-row' },
-      h('div', { class: 'food-field', id: 'fq-kcal-f' }, h('label', { for: 'fq-kcal' }, 'Calories'), kcal),
-      h('div', { class: 'food-field' }, h('label', { for: 'fq-protein' }, 'Protein'), protein),
-      h('button', { class: 'btn primary food-quick-add', type: 'submit', id: 'fq-add' }, icon('plus'), 'Add'));
-    const more = h('details', { class: 'food-more', id: 'fq-more' },
-      h('summary', {}, 'More: name, carbs, fat, meal'),
-      h('div', { class: 'food-grid' },
-        h('div', { class: 'food-field wide' }, h('label', { for: 'fq-name' }, 'Name', h('small', { class: 'muted' }, ' (saved to Foods for next time)')), name),
-        h('div', { class: 'food-field' }, h('label', { for: 'fq-carbs' }, 'Carbs', h('span', { class: 'muted' }, ' g')), carbs),
-        h('div', { class: 'food-field' }, h('label', { for: 'fq-fat' }, 'Fat', h('span', { class: 'muted' }, ' g')), fat),
-        h('div', { class: 'food-field wide' }, h('span', { class: 'label', id: 'fq-sec-l' }, 'Meal'), h('div', { class: 'seg food-sections-seg', role: 'group', 'aria-labelledby': 'fq-sec-l' }, secBtns))));
-    const form = h('form', {
-      class: 'card food-quick', id: 'food-quick', novalidate: true, 'aria-labelledby': 'fq-h',
-      onsubmit: async (e) => {
-        e.preventDefault();
-        const proteinOnly = po();
-        const r = readQuickAdd({ name: name.value, kcal: proteinOnly ? '' : kcal.value, protein: protein.value, carbs: carbs.value, fat: fat.value }, { proteinOnly });
-        [kcal, protein, carbs, fat].forEach((i) => i.setAttribute('aria-invalid', 'false'));
-        if (r.error) {
-          err.hidden = false; err.textContent = r.error;
-          const f = { kcal, protein, carbs, fat }[r.field];
-          if (f) { f.setAttribute('aria-invalid', 'true'); if (f === carbs || f === fat) more.open = true; f.focus(); }
-          return;
-        }
-        err.hidden = true;
-        const sec = section ?? sectionAt();
-        let res;
-        try { res = await store.quickLog(date, r.values, sec); } catch (x) { err.hidden = false; err.textContent = x.message; return; }
-        const label = r.values.name || 'Food';
-        [kcal, protein, name, carbs, fat].forEach((i) => { i.value = ''; });
-        draw();
-        (proteinOnly ? protein : kcal).focus({ preventScroll: true }); // the keyboard stays up for the next one
-        loggedToast(`Added ${label} to ${SECTION_LABELS[sec]}${res.created ? ', saved to Foods' : ''}`, res.undo, () => draw());
-      },
-    },
-    h('h2', { id: 'fq-h' }, 'Quick add'),
-    fields, more, err);
-    return {
-      el: form,
-      paint: () => { const p = po(); form.querySelector('#fq-kcal-f').hidden = p; fields.classList.toggle('protein-only', p); paintSec(); },
-    };
+  // ---------- 4. the insight card ----------
+  function insight() {
+    const x = foodInsight({
+      date, today: todayISO(), minutes: nowMinutes(), totals: dayTotals(store.entriesOn(date)), targets: store.foodTargetsNow(), proteinOnly: po(),
+      meals: store.state.meals, foods: store.foods(), dismissed: store.insightDismissed(date),
+    });
+    if (!x) return null;
+    const dismiss = h('button', {
+      class: 'icon-btn subtle food-insight-x', type: 'button', id: 'food-insight-x', 'aria-label': 'Dismiss for today',
+      onclick: () => { store.dismissInsight(date, x.kind); draw('#food-menu'); },
+    }, icon('x'));
+    const card = (title, body, action = null) => h('section', { class: 'card food-insight', id: 'food-insight', dataset: { kind: x.kind }, 'aria-labelledby': 'food-insight-h' },
+      h('div', { class: 'food-insight-row' }, icon(x.kind === 'over' ? 'info' : 'bulb', 'food-insight-ic'),
+        h('div', { class: 'food-insight-text' }, h('h2', { id: 'food-insight-h' }, title), h('p', { id: 'food-insight-msg' }, body)),
+        dismiss),
+      action);
+    if (x.kind === 'over') return card(`${int.format(x.by)} kcal over target`, 'One day over is normal. The weekly average tells you more than any single day.');
+    const sug = x.suggest;
+    if (!sug) return card('Protein is behind', `About ${int.format(x.behind)} g behind for this time of day.`);
+    const name = sug.kind === 'meal' ? sug.item.title : sug.item.name;
+    const amount = sug.kind === 'meal' ? '1 serving' : qtyText(sug.qty, sug.item.unit);
+    return card('Protein is behind', `About ${int.format(x.behind)} g behind for this time of day. ${name} (${amount}) adds about ${int.format(Math.round(sug.protein))} g.`,
+      h('button', {
+        class: 'btn small primary food-insight-log', type: 'button', id: 'food-insight-log', 'aria-label': `Log ${name}, ${amount}`,
+        onclick: async () => {
+          const section = sectionAt();
+          let r;
+          try { r = sug.kind === 'meal' ? await store.logMeal(date, sug.item, 1, section) : await store.logFood(date, sug.item, sug.qty, section); } catch (err) { toast(err.message); return; }
+          draw('#food-fab');
+          loggedToast(`Logged ${name} to ${SECTION_LABELS[section]}`, r.undo, () => draw());
+        },
+      }, icon('plus'), 'Log'));
   }
 
-  // ---------- d) frequent ----------
-  function frequent() {
-    const items = frequentItems(store.state.meals, store.foods(), 8);
-    return h('section', { class: 'card food-freq', id: 'food-freq', 'aria-labelledby': 'food-freq-h' },
-      h('h2', { id: 'food-freq-h' }, 'Frequent'),
-      items.length
-        ? [chipList(items, { date, after: () => draw(), id: 'food-chips' }), h('p', { class: 'fine' }, 'Tap to log one serving. For another amount, tap the arrow or press and hold.')]
-        : h('p', { class: 'muted', id: 'food-freq-empty' }, 'What you log most shows up here for one tap. Start with + by a meal below: everyday foods like roti, dal and eggs are ready to pick.'));
-  }
-
-  // ---------- e) the day by section ----------
+  // ---------- 5. the meals ----------
   function sections() {
     const groups = groupBySection(store.entriesOn(date));
-    return h('div', { class: 'food-secs', id: 'food-entries' }, groups.map((gp) => {
+    const proteinOnly = po();
+    return h('section', { class: 'card food-secs', id: 'food-entries', 'aria-label': 'Meals' }, groups.map((gp) => {
       const label = SECTION_LABELS[gp.section];
       if (!gp.entries.length) {
         return h('button', {
-          class: 'food-sec-empty', type: 'button', dataset: { section: gp.section, fkey: `sec-${gp.section}` }, 'aria-label': `Add to ${label}`,
+          class: 'food-sec-empty', type: 'button', dataset: { section: gp.section, fkey: `sec-${gp.section}` },
           onclick: () => pick(gp.section),
-        }, icon('plus'), h('span', {}, label), h('small', {}, 'Add'));
+        }, icon('plus'), h('span', {}, `Add ${label.toLowerCase()}`));
       }
-      return h('section', { class: 'card food-sec', dataset: { section: gp.section }, 'aria-labelledby': `food-sec-${gp.section}` },
+      const total = proteinOnly ? `${one.format(gp.totals.protein ?? 0)} g` : `${int.format(gp.totals.kcal ?? 0)} kcal`;
+      return h('div', { class: 'food-sec', dataset: { section: gp.section }, role: 'group', 'aria-labelledby': `food-sec-${gp.section}` },
         h('div', { class: 'food-sec-head' },
+          h('span', { class: `food-sec-dot s-${gp.section}`, 'aria-hidden': 'true' }),
           h('h2', { id: `food-sec-${gp.section}` }, label),
-          h('span', { class: 'food-sec-total num' }, totalsText(gp.totals)),
+          h('span', { class: 'food-sec-total num' }, total),
           h('button', { class: 'icon-btn food-sec-add', type: 'button', 'aria-label': `Add to ${label}`, dataset: { fkey: `sec-${gp.section}`, sectionAdd: gp.section }, onclick: () => pick(gp.section) }, icon('plus'))),
         h('ul', { class: 'food-list' }, gp.entries.map(entryRow)));
     }));
   }
 
+  /** What one serving is: "150 g, 195 kcal" (a food: its amount) or "1 serving, 520 kcal". */
+  function servingText(e) {
+    const lines = e.ingredients ?? [];
+    const amount = lines.length === 1 && e.foodId ? qtyText(lines[0].qty, lines[0].unit) : '1 serving';
+    const per = po() ? `${one.format(e.protein ?? 0)} g protein` : e.kcal == null ? null : `${int.format(Math.round(e.kcal))} kcal`;
+    return [amount, per].filter(Boolean).join(', ');
+  }
+
   function entryRow(e) {
     const t = entryTotals(e);
+    const name = e.name || 'Food';
     const expanded = open.has(e.id);
     const lines = e.ingredients ?? [];
     const single = lines.length === 1 && !!e.foodId;
-    const amount = single ? qtyText(lines[0].qty * e.servings, lines[0].unit) : e.servings !== 1 ? `× ${one.format(e.servings)}` : null;
     const expandable = lines.length > 1 || (lines.length === 1 && !single);
+    const proteinOnly = po();
+    const step = (dir) => {
+      const key = `${e.id}:${dir > 0 ? 'plus' : 'minus'}`;
+      return h('button', {
+        type: 'button', class: 'food-step-btn', dataset: { step: dir > 0 ? 'plus' : 'minus', fkey: key },
+        'aria-label': `${dir > 0 ? 'Half a serving more' : 'Half a serving less'}: ${name}`, disabled: !canStep(e.servings, dir),
+        onclick: async () => {
+          await store.updateEntry(date, withServings(e, stepServings(e.servings, dir)));
+          draw(`[data-fkey="${CSS.escape(key)}"]`);
+        },
+      }, icon(dir > 0 ? 'plus' : 'minus'));
+    };
     return h('li', { class: `food-entry${expanded ? ' open' : ''}`, dataset: { entry: e.id } },
       h('div', { class: 'food-entry-row' },
-        h('button', {
-          class: 'food-entry-main', type: 'button', 'aria-expanded': expandable ? String(expanded) : null, dataset: { fkey: `${e.id}:open` },
-          onclick: () => { if (!expandable) { editEntry(e); return; } if (expanded) open.delete(e.id); else open.add(e.id); draw(); },
-        },
-        h('span', { class: 'food-entry-name' }, e.name || 'Food', amount ? h('span', { class: 'muted num food-entry-amt' }, ` ${amount}`) : null),
-        h('span', { class: 'food-entry-sum num' }, totalsText(t), e.kcalCalc && !po() ? h('span', { class: 'calc-tag' }, 'calculated') : null),
-        expandable ? icon(expanded ? 'chevU' : 'chevD', 'food-chev') : null),
-        h('button', { class: 'icon-btn subtle', type: 'button', 'aria-label': `${e.name || 'Food'} options`, dataset: { fkey: `${e.id}:more` }, onclick: () => entryMenu(e) }, icon('more'))),
-      expanded && expandable ? h('ul', { class: 'food-lines-view' }, lines.map((l) => h('li', { class: 'num' }, lineText(l, { proteinOnly: po() })))) : null);
+        foodTile(e),
+        h('div', { class: 'food-entry-body' },
+          h('div', { class: 'food-entry-top' },
+            h('button', {
+              class: 'food-entry-main', type: 'button', 'aria-expanded': expandable ? String(expanded) : null, dataset: { fkey: `${e.id}:open` },
+              onclick: () => { if (!expandable) { editEntry(e); return; } if (expanded) open.delete(e.id); else open.add(e.id); draw(); },
+            }, h('span', { class: 'food-entry-name' }, name), expandable ? icon(expanded ? 'chevU' : 'chevD', 'food-chev') : null),
+            h('span', { class: 'food-entry-kcal num' }, proteinOnly ? `${one.format(t.protein ?? 0)} g` : t.kcal == null ? '–' : int.format(t.kcal), proteinOnly ? null : h('small', {}, ' kcal')),
+            h('button', { class: 'icon-btn subtle food-entry-more', type: 'button', 'aria-label': `${name} options`, 'aria-haspopup': 'dialog', dataset: { fkey: `${e.id}:more` }, onclick: () => entryMenu(e) }, icon('more'))),
+          h('p', { class: 'food-entry-sub num' }, servingText(e), e.kcalCalc && !proteinOnly ? h('span', { class: 'calc-tag' }, 'calculated') : null),
+          h('div', { class: 'food-entry-foot' },
+            macroChips(t, proteinOnly),
+            e.servings !== 1 ? h('span', { class: 'food-xchip num', 'aria-label': `${one.format(e.servings)} servings` }, `×${one.format(e.servings)}`) : null,
+            h('div', { class: 'food-stepper-mini', role: 'group', 'aria-label': `Servings of ${name}` },
+              step(-1), h('span', { class: 'food-step-n num' }, one.format(e.servings)), step(1))))),
+      expanded && expandable ? h('ul', { class: 'food-lines-view' }, lines.map((l) => h('li', { class: 'num' }, lineText(l, { proteinOnly })))) : null);
   }
 
   function entryMenu(e) {
@@ -260,6 +265,7 @@ export function renderFood(root, dateArg) {
       build: (close) => h('div', { class: 'stack' },
         h('div', { class: 'menu' },
           h('button', { class: 'menu-item', type: 'button', id: 'em-edit', onclick: () => { close(); editEntry(e); } }, icon('note'), h('span', {}, 'Edit')),
+          h('button', { class: 'menu-item', type: 'button', id: 'em-dup', onclick: () => { close(); duplicate(e); } }, icon('copy'), h('span', {}, 'Duplicate')),
           h('button', { class: 'menu-item danger', type: 'button', id: 'em-delete', onclick: () => { close(); removeEntry(e); } }, icon('trash'), h('span', {}, 'Delete'))),
         h('div', { class: 'food-field wide' }, h('span', { class: 'label', id: 'em-move-l' }, 'Move to'),
           h('div', { class: 'seg food-sections-seg', role: 'group', 'aria-labelledby': 'em-move-l', id: 'em-move' }, SECTIONS.map((x) => h('button', {
@@ -267,6 +273,14 @@ export function renderFood(root, dateArg) {
             onclick: async () => { close(); if (x === cur) return; await store.updateEntry(date, normalizeEntry({ ...e, section: x })); draw(); toast(`Moved to ${SECTION_LABELS[x]}`); },
           }, SECTION_LABELS[x]))))),
     });
+  }
+
+  async function duplicate(e) {
+    let r;
+    try { r = await store.duplicateEntry(date, e.id); } catch (err) { toast(err.message); return; }
+    if (!r) return;
+    draw(`[data-fkey="${CSS.escape(`${r.entry.id}:more`)}"]`);
+    loggedToast(`Duplicated ${e.name || 'the entry'}`, r.undo, () => draw());
   }
 
   async function editEntry(e) {
@@ -290,7 +304,7 @@ export function renderFood(root, dateArg) {
       const next = normalizeEntry({ ...e, ...r.values });
       if (next) await store.updateEntry(date, next);
     }
-    draw(`[data-entry="${CSS.escape(e.id)}"] .food-entry-main`);
+    draw(`[data-fkey="${CSS.escape(`${e.id}:more`)}"]`);
     toast('Entry saved');
   }
 
@@ -300,16 +314,42 @@ export function renderFood(root, dateArg) {
     if (gone) toast(`Deleted ${e.name || 'entry'}`, { timeout: 6000, action: { label: 'Undo', run: async () => { await store.restoreEntry(date, gone); draw(); } } });
   }
 
-  // ---------- f) copy (only when there is something to copy) ----------
-  function copyActions() {
-    const y = addDays(date, -1);
-    const hasY = store.entriesOn(y).length > 0;
-    const has = store.entriesOn(date).length > 0;
-    if (!hasY && !has) return null;
-    return h('div', { class: 'food-actions', id: 'food-copy' },
-      hasY ? h('button', { class: 'btn small soft', type: 'button', id: 'food-copy-y', dataset: { fkey: 'copy-y' }, onclick: copyYesterday }, icon('copy'), date === todayISO() ? 'Copy yesterday' : `Copy ${formatDayTitle(y)}`) : null,
-      has ? h('button', { class: 'btn small soft', type: 'button', id: 'food-copy-to', dataset: { fkey: 'copy-to' }, onclick: copyTo }, icon('calendar'), 'Copy day to…') : null);
+  // ---------- 6. this week ----------
+  function strip() {
+    const tg = store.foodTargetsNow();
+    const today = todayISO();
+    const proteinOnly = po();
+    const w = weekStrip(store.state.foodLog, date, { weekStartsOn: store.state.settings.weekStartsOn, today, target: proteinOnly ? null : tg.kcal });
+    const pmax = Math.max(tg.protein?.hi ?? 0, ...w.days.map((d) => d.protein ?? 0)) * 1.1 || 1;
+    const targetFrac = proteinOnly ? (tg.protein ? tg.protein.lo / pmax : null) : w.targetFrac;
+    const targetText = targetFrac == null ? null : proteinOnly ? `Target ${int.format(tg.protein.lo)} g` : `Target ${int.format(tg.kcal)}`;
+    return h('section', { class: 'card food-strip', id: 'food-strip', 'aria-labelledby': 'food-strip-h' },
+      h('div', { class: 'food-strip-head' },
+        h('h2', { id: 'food-strip-h' }, w.thisWeek ? 'This week' : `Week of ${formatShort(w.start, today)}`),
+        targetText ? h('span', { class: 'food-strip-key num', id: 'food-strip-key' }, h('span', { class: 'food-strip-key-line', 'aria-hidden': 'true' }), targetText) : null),
+      h('div', { class: 'food-strip-plot' },
+        // The dashed target line sits behind the bars (it never covers one) and inside the plot: the scale reaches past
+        // the target and the tallest day (weekStrip), so no bar is ever cut off at the top. Its label is in the heading.
+        targetFrac != null ? h('span', { class: 'food-strip-target', id: 'food-strip-target', 'aria-hidden': 'true', style: `top:calc(6px + 56px * ${(1 - Math.min(1, targetFrac)).toFixed(4)})` }) : null,
+        h('div', { class: 'food-strip-cols', role: 'list' }, w.days.map((d) => {
+          const frac = proteinOnly ? (d.logged ? d.protein / pmax : null) : d.frac;
+          const over = !proteinOnly && d.over;
+          const v = proteinOnly ? (d.logged ? `${one.format(d.protein)} g protein` : null) : (d.logged ? `${int.format(d.kcal)} kcal${over ? ', over target' : ''}, ${one.format(d.protein)} g protein` : null);
+          return h('div', { role: 'listitem', class: 'food-strip-item' }, h('button', {
+            type: 'button', class: `food-strip-day${d.isToday ? ' today' : ''}${d.selected ? ' selected' : ''}${d.logged ? '' : ' none'}`,
+            'aria-current': d.selected ? 'date' : null, dataset: { day: d.date, fkey: `strip-${d.date}` },
+            'aria-label': `${formatDayTitle(d.date)}${d.isToday ? ', today' : ''}: ${v ?? 'not logged'}`,
+            onclick: () => { if (d.date !== date) go(d.date); },
+          },
+          h('span', { class: 'food-strip-box', 'aria-hidden': 'true' },
+            frac != null ? h('span', { class: `food-strip-bar${over ? ' over' : ''}`, style: `height:${Math.max(4, Math.min(100, frac * 100))}%` }) : h('span', { class: 'food-strip-empty' })),
+          h('span', { class: 'food-strip-label', 'aria-hidden': 'true' }, weekday(d.date).slice(0, 3)),
+          h('span', { class: 'food-strip-num num', 'aria-hidden': 'true' }, d.logged ? (proteinOnly ? one.format(d.protein) : (d.kcal >= 1000 ? `${one.format(d.kcal / 1000)}k` : int.format(d.kcal))) : '–')));
+        }))),
+      h('p', { class: 'fine num', id: 'food-strip-cap' }, weekCaption(w, { proteinOnly, int: (n) => int.format(n), one: (n) => one.format(n) })));
   }
+
+  // ---------- copying a day (from the ⋯ menu) ----------
   async function copyYesterday() {
     const from = addDays(date, -1);
     let copies;

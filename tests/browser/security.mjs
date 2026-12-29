@@ -157,15 +157,17 @@ check((await text('#food-entries .food-entry-name')).includes('<img src=x') && (
 // 1.23: the picker (Recent, Meals, Foods, the Frequent chips) shows the same names as text too.
 await ev(`document.querySelector('[data-section-add], .food-sec-empty').click(); true`);
 await new Promise((r) => setTimeout(r, 500));
-for (const t of ['recent', 'meals', 'foods']) { await ev(`document.querySelector('[data-tab="${t}"]').click(); true`); await new Promise((r) => setTimeout(r, 200)); }
+// 1.24.1: the add sheet's filters (All, My foods, Meals, Recent), its Frequent chips and its tags.
+const chipText = await ev(`document.querySelector('#pick-chips')?.textContent ?? ''`);
+for (const t of ['recent', 'mine', 'meals', 'all']) { await ev(`document.querySelector('[data-tab="${t}"]').click(); true`); await new Promise((r) => setTimeout(r, 200)); }
 const pickText = await ev(`document.querySelector('dialog[open]').textContent`);
 await ev(`document.querySelector('[data-tab="meals"]').click(); true`);
 await new Promise((r) => setTimeout(r, 200));
 check((await ev(`document.querySelector('#pick-meals .pick-name').textContent`)).includes('<svg onload') && (await ev('window.__xss')) === undefined
-  && (await ev(`document.querySelectorAll('dialog img, dialog script, dialog svg[onload], dialog [onerror], dialog [onload]').length`)) === 0 && typeof pickText === 'string', 'the picker: meal and food names are plain text, nothing ran');
+  && (await ev(`document.querySelectorAll('dialog img, dialog script, dialog svg[onload], dialog [onerror], dialog [onload]').length`)) === 0 && typeof pickText === 'string', 'the add sheet: meal and food names are plain text, nothing ran');
+check(chipText.includes('<svg onload') && (await ev(`document.querySelectorAll('#pick-chips svg[onload], #pick-chips [onload]').length`)) === 0, 'Frequent chips: a starter food renamed with markup is plain text');
 await ev(`document.querySelector('dialog[open]').close(); true`);
 await new Promise((r) => setTimeout(r, 300));
-check((await text('#food-chips')).includes('<svg onload') && (await ev(`document.querySelectorAll('#food-chips svg[onload], #food-chips [onload]').length`)) === 0, 'Frequent chips: a starter food renamed with markup is plain text');
 check(J(await store('[Object.keys(m.state.foodLog), m.state.foodLog["2026-11-18"].map(e => [e.id, e.protein, e.section ?? null, e.foodId ?? null]), m.state.meals.map(x => x.id), m.state.meals[0].ingredients[0].kcal, m.state.foodIngredients.map(i => i.id)]')) === J([['2026-11-18'], [['e-x', null, null, null]], ['m-x'], 0, ['i-x', 's-egg']]),
   'a "__proto__" day, bad ids, NaN, out-of-range numbers, a bad section and a "__proto__" food link are dropped');
 check(J(await store('m.state.foodIngredients.map(i => ["hidden", "auto", "starter", "lastQty", "serving", "uses", "lastUsed"].filter(k => k in i))')) === J([[], ['starter', 'uses', 'lastUsed']]),

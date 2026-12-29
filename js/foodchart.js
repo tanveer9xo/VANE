@@ -42,6 +42,7 @@ export function foodCharts(rows, { target = null, protein = null, proteinOnly = 
     p.id === 'weight' && !hasWeight ? h('p', { class: 'muted fc-empty' }, 'Weigh in on a few days (Progress → Body) to see the trend here.') : null));
   const legend = h('ul', { class: 'legend fc-legend' },
     h('li', {}, h('span', { class: 'key-box fc-key-bar', 'aria-hidden': 'true' }), 'Each day'),
+    !proteinOnly && target && rows.some((r) => r.kcal > target) ? h('li', { id: 'fc-key-over' }, h('span', { class: 'key-box fc-key-over', 'aria-hidden': 'true' }), 'Over target') : null,
     proteinOnly ? null : h('li', {}, h('span', { class: 'key-line fc-key-avg', 'aria-hidden': 'true' }), '7-day average'),
     (!proteinOnly && target) || protein ? h('li', {}, h('span', { class: 'key-line dash', 'aria-hidden': 'true' }), 'Target') : null,
     h('li', {}, h('span', { class: 'key-dot fc-key-off', 'aria-hidden': 'true' }), 'Not logged'));
@@ -78,7 +79,15 @@ export function foodCharts(rows, { target = null, protein = null, proteinOnly = 
       if (p.id === 'kcal') {
         const top = Math.max(1, target ?? 0, ...rows.map((r) => Math.max(r.kcal ?? 0, r.avg7 ?? 0))) * 1.12;
         const y = axis(0, top);
-        rows.forEach((r, i) => { if (r.kcal != null) svg.append(s('rect', { x: cx(i) - bw / 2, y: y(r.kcal), width: bw, height: Math.max(0, y(0) - y(r.kcal)), rx: 2, class: 'fc-bar' })); });
+        // 1.24.1: a day past the target is amber AND striped (with an outline), so it never relies on colour.
+        if (target && rows.some((r) => r.kcal > target)) {
+          const pat = s('pattern', { id: 'fc-over-pat', patternUnits: 'userSpaceOnUse', width: 6, height: 6, patternTransform: 'rotate(45)' });
+          pat.append(s('rect', { width: 6, height: 6, class: 'fc-over-bg' }), s('line', { x1: 1.5, y1: 0, x2: 1.5, y2: 6, class: 'fc-over-line' }));
+          const defs = s('defs');
+          defs.append(pat);
+          svg.append(defs);
+        }
+        rows.forEach((r, i) => { if (r.kcal != null) svg.append(s('rect', { x: cx(i) - bw / 2, y: y(r.kcal), width: bw, height: Math.max(0, y(0) - y(r.kcal)), rx: 2, class: `fc-bar${target && r.kcal > target ? ' over' : ''}` })); });
         const pts = rows.map((r, i) => (r.avg7 == null ? null : `${cx(i).toFixed(1)},${y(r.avg7).toFixed(1)}`));
         const runs = pts.reduce((acc, p2) => { if (p2) (acc.at(-1)?.open ? acc.at(-1).pts : (acc.push({ open: true, pts: [] }), acc.at(-1).pts)).push(p2); else if (acc.length) acc.at(-1).open = false; return acc; }, []);
         runs.forEach((r) => svg.append(s('path', { d: `M${r.pts.join('L')}`, class: 'fc-avg' })));
@@ -135,7 +144,7 @@ export function foodCharts(rows, { target = null, protein = null, proteinOnly = 
     const x = geo.padL + geo.slot * (i + 0.5);
     fig.querySelectorAll('.fc-cursor').forEach((c) => { c.setAttribute('x1', x); c.setAttribute('x2', x); c.setAttribute('visibility', 'visible'); });
     const parts = r.logged
-      ? [proteinOnly ? null : `${kcal(r.kcal)}${r.avg7 != null ? ` (7-day avg ${kcal(r.avg7)})` : ''}`, `${g(r.protein)} protein`]
+      ? [proteinOnly ? null : `${kcal(r.kcal)}${target && r.kcal > target ? ', over target' : ''}${r.avg7 != null ? ` (7-day avg ${kcal(r.avg7)})` : ''}`, `${g(r.protein)} protein`]
       : ['Not logged'];
     if (r.weight != null) parts.push(`bodyweight avg ${w(r.weight)}`);
     readout.textContent = `${formatShort(r.date)}: ${parts.filter(Boolean).join(', ')}`;
@@ -159,9 +168,46 @@ export function foodCharts(rows, { target = null, protein = null, proteinOnly = 
       h('th', { scope: 'col', class: 'n' }, 'Weight avg'))),
     h('tbody', {}, [...rows].reverse().map((r) => h('tr', {},
       h('th', { scope: 'row' }, formatShort(r.date)),
-      proteinOnly ? null : h('td', { class: 'n num' }, r.logged ? kcal(r.kcal) : 'Not logged'),
+      proteinOnly ? null : h('td', { class: 'n num' }, r.logged ? `${kcal(r.kcal)}${target && r.kcal > target ? ' (over)' : ''}` : 'Not logged'),
       proteinOnly ? null : h('td', { class: 'n num' }, r.avg7 != null ? kcal(r.avg7) : '–'),
       h('td', { class: 'n num' }, r.logged ? g(r.protein) : (proteinOnly ? 'Not logged' : '–')),
       h('td', { class: 'n num' }, r.weight != null ? w(r.weight) : '–')))));
   return withTable(fig, table, label);
+}
+
+/**
+ * 1.24.1: the macro split as a donut: the share of calories from protein, carbs and fat (macroSplit, foodui.js), each
+ * segment in its macro's colour, with the same numbers as text beside it (the text is the table equivalent: every value
+ * is there in words). Tap a segment (or its line) to read it.
+ *   split: { protein, carbs, fat } in %; grams: { protein, carbs, fat }; fmt(g) for grams
+ */
+export function macroDonut(split, grams, { fmt = String, label = 'Macro split' } = {}) {
+  const parts = [['protein', 'Protein'], ['carbs', 'Carbs'], ['fat', 'Fat']];
+  const size = 120;
+  const stroke = 18;
+  const r = (size - stroke) / 2;
+  const svg = s('svg', { viewBox: `0 0 ${size} ${size}`, width: size, height: size, 'aria-hidden': 'true', focusable: 'false' });
+  svg.append(s('circle', { cx: size / 2, cy: size / 2, r, class: 'fd-track', 'stroke-width': stroke, fill: 'none' }));
+  const readout = h('p', { class: 'fd-readout num', id: 'fd-readout', 'aria-live': 'polite' }, 'Tap a part to read it.');
+  const say = (k, name) => { readout.textContent = `${name}: ${split[k]}% of calories, ${fmt(grams[k] ?? 0)}`; };
+  let at = 0;
+  for (const [k, name] of parts) {
+    const v = split[k];
+    if (v > 0) {
+      // A 1-unit gap between segments (of 100), so they read as separate even where colours are close.
+      const len = Math.max(0.5, v - (v < 100 ? 1 : 0));
+      const seg = s('circle', {
+        cx: size / 2, cy: size / 2, r, class: `fd-seg m-${k}`, 'stroke-width': stroke, fill: 'none', pathLength: 100,
+        'stroke-dasharray': `${len.toFixed(2)} ${(100 - len).toFixed(2)}`, 'stroke-dashoffset': (-at).toFixed(2), transform: `rotate(-90 ${size / 2} ${size / 2})`,
+      });
+      seg.addEventListener('pointerdown', () => say(k, name));
+      svg.append(seg);
+    }
+    at += v;
+  }
+  const list = h('ul', { class: 'fd-list', id: 'fd-list' }, parts.map(([k, name]) => h('li', { dataset: { macro: k } },
+    h('button', { type: 'button', class: 'fd-item', onclick: () => say(k, name) },
+      h('span', { class: `food-mdot m-${k}`, 'aria-hidden': 'true' }), h('span', {}, name), h('strong', { class: 'num' }, `${split[k]}%`), h('small', { class: 'num' }, fmt(grams[k] ?? 0))))));
+  return h('figure', { class: 'food-donut', id: 'food-donut', 'aria-label': label },
+    h('div', { class: 'fd-ring' }, svg), h('div', { class: 'fd-side' }, list, readout));
 }

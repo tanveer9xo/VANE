@@ -193,8 +193,13 @@ test('the week strip: 7 days from the week start, kcal and protein per logged da
   assert.equal(s.days[0].frac, 2000 / s.max);
   assert.equal(s.targetFrac, 2150 / s.max);
   assert.deepEqual([s.kcal, s.protein, s.logged, s.counted], [1967, 143.3, 3, 4]);
-  assert.equal(weekCaption(s), 'Avg 1,967 kcal, 143.3 g protein, 3 of 4 days logged so far');
-  assert.equal(weekCaption(s, { proteinOnly: true }), 'Avg 143.3 g protein, 3 of 4 days logged so far');
+  // 1.24.1: one short line ("Avg 1,248 kcal, 71 g protein, 2 days logged").
+  assert.equal(weekCaption(s), 'Avg 1,967 kcal, 143.3 g protein, 3 days logged');
+  assert.equal(weekCaption(s, { proteinOnly: true }), 'Avg 143.3 g protein, 3 days logged');
+  assert.equal(weekCaption(weekStrip({ '2026-12-21': log['2026-12-21'] }, '2026-12-22', { weekStartsOn: 1, today: TODAY })), 'Avg 2,000 kcal, 150 g protein, 1 day logged');
+  // 1.24.1: a day past the target is flagged (amber and striped on screen); none without a target.
+  assert.deepEqual(weekStrip({ ...log, '2026-12-23': [quickEntry({ name: 'big', kcal: 2600, protein: 90 }, 'g', 1)] }, '2026-12-22', { weekStartsOn: 1, today: TODAY, target: 2150 }).days.map((d) => d.over), [false, false, true, false, false, false, false]);
+  assert.ok(weekStrip(log, '2026-12-22', { weekStartsOn: 1, today: TODAY }).days.every((d) => d.over === false));
   const past = weekStrip(log, '2026-12-14', { weekStartsOn: 1, today: TODAY, target: null });
   assert.equal(weekCaption(past), 'Nothing logged that week');
   // 1.23.1: this week with nothing logged (on its first day too) reads plainly, without "0 of 1 days".

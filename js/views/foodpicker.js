@@ -1,34 +1,46 @@
-// Food log (1.23): the picker, the one way in for adding food. A full-height sheet with the section (Breakfast …),
-// a search box (focused) and three tabs: Recent, Meals, Foods. Every row's + logs one serving at once; tapping the row
-// opens its amount. The sheet stays open, with a running total at the bottom ("3 added, 520 kcal, 38 g protein") that
-// can undo the last one; with 2 or more added it offers "Save these as a meal". A search that finds nothing offers
-// "Create" with calories and protein, saved to Foods for next time.
-// 1.24: search also finds the food packs (foodpacks.js), ranked after your own meals and foods and recent entries,
-// with the pack's name on each row; the Foods tab browses them. Every row shows kcal, protein, carbs and fat. Lists
-// show 50 rows, then "Show more". Logging a pack food copies it into your Foods (store.js), so it is yours from then.
+// Food log: the add sheet, the one way in for adding food (1.23; laid out again in 1.24.1). A bottom sheet with a drag
+// handle (swipe down, Escape or Close to close) and the meal it adds to beside its title ("Add food to Lunch ▾").
+// Top to bottom: a search box with an icon (focused), filter chips (All, My foods, Meals, Recent), "Quick add calories"
+// (kcal, protein, carbs, fat in a 2 × 2 grid, name optional), a scrolling row of up to 8 Frequent chips, then the rows.
+// Every row has its category tile, name, "1 serving, 250 kcal", macro chips, a small tag ("Mine" or the pack's name)
+// and a + that logs it at once; tapping the row opens its amount (a stepper and presets). The sheet stays open, with a
+// sticky footer ("3 added, 520 kcal", Undo, Done) that offers "Save these as a meal" with 2 or more added.
+// 1.24: search also finds the food packs (foodpacks.js), after your own meals and foods and recent entries; All browses
+// them. Lists show 50 rows, then "Show more". Logging a pack food copies it into your Foods (store.js).
 import { h, icon, toast, sheet, confirmDialog, fill } from '../ui.js';
 import * as store from '../store.js';
 import {
   recentItems, mealTotals, entryTotals, dayTotals, defaultQty, qtyText, perText, lineFromIngredient, readQuickAdd,
-  SECTION_LABELS, sectionAt, suggestMealTitle, FOOD_LIMITS, duplicateMeal, normalizeEntry, mealEntry,
+  SECTIONS, SECTION_LABELS, sectionAt, suggestMealTitle, FOOD_LIMITS, duplicateMeal, normalizeEntry, mealEntry, frequentItems,
 } from '../food.js';
-import { searchAll, PACKS, PACK_SHORT, PACK_NAME, DISH_PACKS, DISH_NOTE } from '../foodpacks.js';
-import { int, one, po, macroText } from './food.js';
-import { qtyControl, sectionField, foodSheet, mealSheet } from './foodsheets.js';
+import { searchAll, parseQuery, matchRank, PACKS, PACK_SHORT, PACK_NAME, DISH_PACKS, DISH_NOTE } from '../foodpacks.js';
+import { int, one, po, macroText, foodTile, macroChips } from './food.js';
+import { qtyControl, foodSheet, mealSheet } from './foodsheets.js';
+import { foodChip } from './foodcard.js';
 import { todayISO } from '../dates.js';
 
-const numsText = (t) => [po() ? null : `${int.format(t.kcal ?? 0)} kcal`, t.protein != null ? `${one.format(t.protein)} g protein` : null].filter(Boolean).join(' · ');
+/** "3 added, 520 kcal" (protein only: "3 added, 27 g protein"). */
+const addedText = (n, t) => `${n} added, ${po() ? `${one.format(t.protein ?? 0)} g protein` : `${int.format(t.kcal ?? 0)} kcal`}`;
+/** "150 g, 195 kcal" / "1 serving, 520 kcal" (protein only: "…, 25 g protein"). */
+const subText = (amount, t) => `${amount}, ${po() ? `${one.format(t.protein ?? 0)} g protein` : `${int.format(Math.round(t.kcal ?? 0))} kcal`}`;
+const FILTERS = [['all', 'All'], ['mine', 'My foods'], ['meals', 'Meals'], ['recent', 'Recent']];
 
 /**
- * Open the picker for a date. → Promise of the entries added (after Done or Close).
+ * Open the add sheet for a date. → Promise of the entries added (after Done or Close).
  *   section: preselected ('breakfast' …), default from the time of day
  */
 export function openPicker({ date, section = sectionAt() }) {
   const added = []; // [{ entry, undo }]
   let savedMeal = null;
+  const secSelect = h('select', { id: 'pick-sec', class: 'pick-sec', 'aria-label': 'Add to' },
+    SECTIONS.map((x) => h('option', { value: x, selected: x === section }, SECTION_LABELS[x])));
+  secSelect.value = section;
+  const head = h('span', { class: 'pick-to' }, h('span', { 'aria-hidden': 'true' }, 'to'), secSelect);
   const result = sheet({
     title: 'Add food',
     cls: 'food-picker',
+    handle: true,
+    head,
     build: (close) => build(close),
   });
   return result.then(() => {
@@ -39,52 +51,54 @@ export function openPicker({ date, section = sectionAt() }) {
   function build(close) {
     const meals = () => store.state.meals;
     const foods = () => store.pickableFoods();
-    const visibleMine = () => store.pickableFoods();
     const recent = () => recentItems(store.state.foodLog, todayISO() > date ? todayISO() : date, { meals: store.state.meals });
     let query = '';
-    let tab = recent().length ? 'recent' : meals().length ? 'meals' : 'foods';
+    let tab = 'all';
     let detail = null; // { kind: 'food' | 'meal' | 'recent', item }
     let createOpen = false;
+    let quickOpen = false;
+    let quickEl = null;
     const PAGE = 50;
     let limit = PAGE; // rows shown before "Show more"
-    let packTab = 'all'; // the Foods tab's pack filter
+    let packTab = 'all'; // the food packs' filter, under All
     let cat = store.catalogNow();
     if (!cat) store.loadPacks().then((c) => { cat = c; if (body.isConnected && !detail) drawBody(); }, () => {});
 
-    const sec = sectionField(section, { id: 'pick-sec', label: 'Add to' });
-    sec.wrap.classList.add('pick-sec');
-    sec.wrap.addEventListener('click', () => { section = sec.value(); paintBar(); paintDetailButton(); });
+    secSelect.addEventListener('change', () => { section = secSelect.value; paintBar(); paintDetailButton(); });
     const search = h('input', {
-      type: 'search', id: 'pick-search', class: 'food-text', placeholder: 'Search foods and meals', 'aria-label': 'Search foods and meals', autocomplete: 'off', enterkeyhint: 'search',
+      type: 'search', id: 'pick-search', class: 'food-text pick-search', placeholder: 'Search foods and meals', 'aria-label': 'Search foods and meals', autocomplete: 'off', enterkeyhint: 'search',
       oninput: () => { query = search.value; detail = null; createOpen = false; limit = PAGE; drawBody(); },
     });
-    const tabBtn = (id, label) => h('button', { type: 'button', class: 'seg-btn', dataset: { tab: id }, onclick: () => { tab = id; detail = null; limit = PAGE; drawBody(); paintTabs(); } }, label);
-    const tabs = h('div', { class: 'seg seg-wide pick-tabs', role: 'group', 'aria-label': 'Show' }, tabBtn('recent', 'Recent'), tabBtn('meals', 'Meals'), tabBtn('foods', 'Foods'));
-    const paintTabs = () => { tabs.hidden = !!query.trim() || !!detail; tabs.querySelectorAll('.seg-btn').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === tab))); };
+    const searchBox = h('div', { class: 'pick-search-box' }, icon('search', 'pick-search-ic'), search);
+    const tabs = h('div', { class: 'pick-tabs', role: 'group', 'aria-label': 'Show' }, FILTERS.map(([id, label]) => h('button', {
+      type: 'button', class: 'pick-filter', dataset: { tab: id }, onclick: () => { tab = id; detail = null; limit = PAGE; drawBody(); },
+    }, label)));
+    const paintTabs = () => { tabs.hidden = !!detail; tabs.querySelectorAll('.pick-filter').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === tab))); };
     const body = h('div', { class: 'pick-body', id: 'pick-body' });
     const bar = h('div', { class: 'pick-bar', id: 'pick-bar', hidden: true });
 
     // ---- logging ----
     async function add(fn, keepFocus) {
       let r;
-      try { r = await fn(); } catch (err) { toast(err.message); return; }
+      try { r = await fn(); } catch (err) { toast(err.message); return null; }
       added.push(r);
       paintBar();
       keepFocus?.focus({ preventScroll: true });
+      return r;
     }
     const addFood = (f, qty = defaultQty(f), btn) => add(() => store.logFood(date, f, qty, section), btn);
     const addMeal = (m, servings = 1, btn) => add(() => store.logMeal(date, m, servings, section), btn);
     const addRecent = (e, servings = e.servings, btn) => add(() => store.relog(date, e, section, servings), btn);
 
-    // ---- the running bar ----
+    // ---- the sticky footer ----
     function paintBar() {
       bar.hidden = !added.length;
       if (!added.length) { fill(bar); return; }
       const t = dayTotals(added.map((a) => a.entry));
       const nameId = 'pick-meal-name';
-      fill(bar, 
+      fill(bar,
         h('div', { class: 'pick-bar-row' },
-          h('p', { class: 'pick-sum num', id: 'pick-sum', 'aria-live': 'polite' }, `${added.length} added`, h('small', {}, numsText(t))),
+          h('p', { class: 'pick-sum num', id: 'pick-sum', 'aria-live': 'polite' }, addedText(added.length, t)),
           h('button', {
             class: 'btn small soft', type: 'button', id: 'pick-undo', 'aria-label': `Undo ${added.at(-1).entry.name || 'the last one'}`,
             onclick: async () => { const last = added.pop(); await last.undo(); paintBar(); search.focus({ preventScroll: true }); },
@@ -109,26 +123,89 @@ export function openPicker({ date, section = sectionAt() }) {
     }
 
     // ---- rows ----
-    const packLabel = (f) => (f.pack && !store.isMine(f.id) ? h('span', { class: 'pick-pack' }, PACK_SHORT[f.pack]) : null);
-    const row = (key, name, sub, onOpen, onAdd, addLabel, extra = null) => h('li', { class: 'pick-row', dataset: { pick: key } },
+    /** The small source tag: "Mine" (your own, or already copied into your foods) or the pack's name. */
+    const tagOf = (f) => (f?.pack && !store.isMine(f.id)
+      ? h('span', { class: 'pick-tag pick-pack' }, PACK_SHORT[f.pack])
+      : h('span', { class: 'pick-tag mine' }, 'Mine'));
+    const row = ({ key, item, name, amount, totals, onOpen, onAdd, addLabel, tag }) => h('li', { class: 'pick-row', dataset: { pick: key } },
       h('button', { class: 'pick-main', type: 'button', onclick: onOpen, dataset: { pickOpen: key } },
-        h('span', { class: 'pick-name' }, h('span', { class: 'pick-title' }, name), extra), h('small', { class: 'pick-sub num' }, sub)),
+        foodTile(item),
+        h('span', { class: 'pick-text' },
+          h('span', { class: 'pick-name' }, h('span', { class: 'pick-title' }, name), tag),
+          h('small', { class: 'pick-sub num' }, subText(amount, totals)),
+          macroChips(totals))),
       h('button', { class: 'pick-add', type: 'button', 'aria-label': addLabel, dataset: { pickAdd: key }, onclick: (e) => onAdd(e.currentTarget) }, icon('plus')));
     const foodRow = (f) => {
       const q = defaultQty(f);
-      return row(`f:${f.id}`, f.name, `${qtyText(q, f.unit)} · ${macroText(lineFromIngredient(f, q))}`, () => openDetail('food', f), (btn) => addFood(f, q, btn), `Add ${f.name}, ${qtyText(q, f.unit)}`, packLabel(f));
+      const amount = qtyText(q, f.unit);
+      return row({ key: `f:${f.id}`, item: f, name: f.name, amount, totals: lineFromIngredient(f, q), onOpen: () => openDetail('food', f), onAdd: (btn) => addFood(f, q, btn), addLabel: `Add ${f.name}, ${amount}`, tag: tagOf(f) });
     };
-    const mealRow = (m) => row(`m:${m.id}`, m.title, `1 serving · ${macroText(mealTotals(m))}`, () => openDetail('meal', m), (btn) => addMeal(m, 1, btn), `Add ${m.title}, 1 serving`);
+    const mealRow = (m, key = `m:${m.id}`) => row({ key, item: m, name: m.title, amount: '1 serving', totals: mealTotals(m), onOpen: () => openDetail('meal', m), onAdd: (btn) => addMeal(m, 1, btn), addLabel: `Add ${m.title}, 1 serving`, tag: tagOf(null) });
     const recentRow = ({ key, entry, meal }) => {
-      if (meal) return row(`r:${key}`, meal.title, `1 serving · ${macroText(mealTotals(meal))}`, () => openDetail('meal', meal), (btn) => addMeal(meal, 1, btn), `Add ${meal.title}, 1 serving`);
+      if (meal) return mealRow(meal, `r:${key}`);
       const line = entry.ingredients?.length === 1 ? entry.ingredients[0] : null;
       const amount = line && entry.foodId ? qtyText(line.qty * entry.servings, line.unit) : `${one.format(entry.servings)} ${entry.servings === 1 ? 'serving' : 'servings'}`;
-      return row(`r:${key}`, entry.name, `${amount} · ${macroText(entryTotals(entry))}`, () => openDetail('recent', entry), (btn) => addRecent(entry, entry.servings, btn), `Add ${entry.name} again, ${amount}`);
+      const linked = entry.foodId ? store.findFood(entry.foodId) : null;
+      return row({ key: `r:${key}`, item: entry, name: entry.name, amount, totals: entryTotals(entry), onOpen: () => openDetail('recent', entry), onAdd: (btn) => addRecent(entry, entry.servings, btn), addLabel: `Add ${entry.name} again, ${amount}`, tag: tagOf(linked) });
     };
     const list = (items, id) => h('ul', { class: 'pick-list', id }, items);
+    const sub = (title, id = null) => h('h3', { class: 'food-sub', id }, title);
     const more = (left, id = 'pick-more') => (left > 0 ? h('button', { class: 'btn block soft', type: 'button', id, onclick: () => { limit += PAGE; drawBody(); } }, icon('chevD'), `Show ${int.format(Math.min(PAGE, left))} more`) : null);
     const loadingNote = () => (cat ? null : h('p', { class: 'fine', id: 'pick-loading' }, 'Loading food packs…'));
     const packsOn = () => PACKS.filter((p) => !store.packsOff().includes(p.id));
+
+    // ---- quick add calories: the fast path, first in every list ----
+    function quickBlock() {
+      const proteinOnly = po();
+      const num = (id, label, unit) => {
+        const input = h('input', { id, class: 'food-num', type: 'text', inputmode: 'decimal', autocomplete: 'off', enterkeyhint: 'done', placeholder: unit });
+        return { input, wrap: h('div', { class: 'food-field' }, h('label', { for: id }, label, h('span', { class: 'muted' }, ` ${unit}`)), input) };
+      };
+      const f = { kcal: num('fq-kcal', 'Calories', 'kcal'), protein: num('fq-protein', 'Protein', 'g'), carbs: num('fq-carbs', 'Carbs', 'g'), fat: num('fq-fat', 'Fat', 'g') };
+      const name = h('input', { id: 'fq-name', class: 'food-text', type: 'text', maxlength: String(FOOD_LIMITS.name), autocomplete: 'off', enterkeyhint: 'done', placeholder: 'e.g. Office lunch' });
+      const err = h('p', { class: 'food-err', id: 'fq-err', role: 'alert', hidden: true });
+      const det = h('details', {
+        class: 'pick-quick', id: 'pick-quick', open: quickOpen || null,
+        ontoggle: () => { quickOpen = det.open; if (det.open) (proteinOnly ? f.protein : f.kcal).input.focus({ preventScroll: true }); },
+      },
+      h('summary', { id: 'pick-quick-open' }, h('span', { class: 'food-tile-ic', 'aria-hidden': 'true' }, icon('flame')), h('span', {}, proteinOnly ? 'Quick add protein' : 'Quick add calories'), icon('chevD', 'pick-quick-chev')),
+      h('form', {
+        class: 'pick-quick-form', id: 'food-quick', novalidate: true,
+        onsubmit: async (e) => {
+          e.preventDefault();
+          const r = readQuickAdd({ name: name.value, kcal: proteinOnly ? '' : f.kcal.input.value, protein: f.protein.input.value, carbs: proteinOnly ? '' : f.carbs.input.value, fat: proteinOnly ? '' : f.fat.input.value }, { proteinOnly });
+          Object.values(f).forEach((x) => x.input.setAttribute('aria-invalid', 'false'));
+          if (r.error) {
+            err.hidden = false; err.textContent = r.error;
+            const bad = f[r.field];
+            if (bad) { bad.input.setAttribute('aria-invalid', 'true'); bad.input.focus(); }
+            return;
+          }
+          err.hidden = true;
+          const res = await add(() => store.quickLog(date, r.values, section));
+          if (!res) return;
+          Object.values(f).forEach((x) => { x.input.value = ''; });
+          name.value = '';
+          (proteinOnly ? f.protein : f.kcal).input.focus({ preventScroll: true }); // the keyboard stays up for the next one
+        },
+      },
+      h('div', { class: 'food-grid' }, proteinOnly ? f.protein.wrap : [f.kcal.wrap, f.protein.wrap, f.carbs.wrap, f.fat.wrap]),
+      h('div', { class: 'food-field wide' }, h('label', { for: 'fq-name' }, 'Name', h('span', { class: 'muted' }, ' (optional, saved to your foods)')), name),
+      err,
+      h('button', { class: 'btn primary block', type: 'submit', id: 'fq-add' }, icon('plus'), 'Add')));
+      return det;
+    }
+
+    // ---- Frequent: up to 8 equal chips in one scrolling row ----
+    function frequentRow() {
+      const items = frequentItems(meals(), store.foods(), 8);
+      if (!items.length) return null;
+      const onLog = (x, mult) => add(() => (x.kind === 'meal'
+        ? store.logMeal(date, x.item, mult, section)
+        : store.logFood(date, x.item, Math.round(defaultQty(x.item) * mult * 100) / 100, section)));
+      return [sub('Frequent', 'pick-freq-h'),
+        h('ul', { class: 'food-chips pick-chips', id: 'pick-chips', 'aria-labelledby': 'pick-freq-h' }, items.map((x) => foodChip(x, { date, onLog, compact: true })))];
+    }
 
     function createBlock(name) {
       const proteinOnly = po();
@@ -145,14 +222,14 @@ export function openPicker({ date, section = sectionAt() }) {
           try { res = await store.quickLog(date, r.values, section); } catch (x) { err.hidden = false; err.textContent = x.message; return; }
           added.push(res);
           query = ''; search.value = ''; createOpen = false;
-          tab = 'foods';
+          tab = 'mine';
           drawBody();
           paintBar();
           search.focus({ preventScroll: true });
         },
       },
       h('h3', {}, `Create “${name}”`),
-      h('p', { class: 'fine' }, 'It’s saved to your Foods, so next time it’s two taps.'),
+      h('p', { class: 'fine' }, 'It’s saved to your foods, so next time it’s two taps.'),
       h('div', { class: 'food-grid' },
         proteinOnly ? null : h('div', { class: 'food-field' }, h('label', { for: 'pick-new-kcal' }, 'Calories', h('span', { class: 'muted' }, ' kcal')), kcalIn),
         h('div', { class: 'food-field' }, h('label', { for: 'pick-new-protein' }, 'Protein', h('span', { class: 'muted' }, ' g')), proteinIn)),
@@ -165,42 +242,34 @@ export function openPicker({ date, section = sectionAt() }) {
       paintTabs();
       if (detail) { fill(body, detailView()); return; }
       const q = query.trim();
-      if (q) {
-        const found = searchAll(q, { meals: meals(), foods: foods(), recent: recent(), cat, packsOff: store.packsOff(), skip: store.copiedIds() });
-        const shown = found.slice(0, limit);
-        const group = (g) => shown.filter((x) => x.group === g);
-        const rowOf = (x) => (x.kind === 'meal' ? mealRow(x.item) : x.kind === 'recent' ? recentRow(x) : foodRow(x.item));
-        const block = (g, title, id) => (group(g).length ? [h('h3', { class: 'food-sub' }, title), list(group(g).map(rowOf), id)] : null);
-        const any = found.length > 0;
-        fill(body,
-          block('mine', 'Yours', 'pick-mine'),
-          block('recent', 'Recent', 'pick-recent-found'),
-          block('pack', 'Food packs', 'pick-pack'),
-          more(found.length - shown.length),
-          loadingNote(),
-          !any && cat ? h('p', { class: 'muted', id: 'pick-none' }, `Nothing called “${q}” yet.`) : null,
-          (!any && cat) || createOpen ? createBlock(q.slice(0, FOOD_LIMITS.name))
-            : h('button', { class: 'btn block soft', type: 'button', id: 'pick-create-open', onclick: () => { createOpen = true; drawBody(); body.querySelector('#pick-new-kcal, #pick-new-protein')?.focus(); } }, icon('plus'), `Create “${q}” as a new food`));
-        return;
-      }
+      if (q) { fill(body, searchResults(q)); return; }
+      // Built once and moved back in on every redraw, so what's typed in it survives (the packs loading, Undo …).
+      quickEl ??= quickBlock();
+      const quick = quickEl;
       if (tab === 'recent') {
         const r = recent();
-        fill(body, r.length ? list(r.map(recentRow), 'pick-recent') : h('p', { class: 'muted', id: 'pick-recent-empty' }, 'What you log shows up here, ready to add again. Start from Foods: everyday foods are already there.'));
+        fill(body, quick, r.length ? list(r.map(recentRow), 'pick-recent') : h('p', { class: 'muted', id: 'pick-recent-empty' }, 'What you log shows up here, ready to add again.'));
       } else if (tab === 'meals') {
         const m = [...meals()].sort((a, b) => b.uses - a.uses || b.lastUsed - a.lastUsed || a.title.localeCompare(b.title));
-        fill(body, 
-          m.length ? list(m.map(mealRow), 'pick-meals') : h('p', { class: 'muted', id: 'pick-meals-empty' }, 'No saved meals yet. Add 2 or more foods, then “Save these as a meal”, or build one here.'),
-          h('button', { class: 'btn block', type: 'button', id: 'pick-new-meal', onclick: newMeal }, icon('plus'), 'New meal'));
+        fill(body, quick,
+          m.length ? list(m.map((x) => mealRow(x)), 'pick-meals') : h('p', { class: 'muted', id: 'pick-meals-empty' }, 'No saved meals yet. Add 2 or more foods, then “Save these as a meal”, or build one here.'),
+          h('button', { class: 'btn block soft', type: 'button', id: 'pick-new-meal', onclick: newMeal }, icon('plus'), 'New meal'));
+      } else if (tab === 'mine') {
+        const mine = [...foods()].sort((a, b) => (b.uses ?? 0) - (a.uses ?? 0) || a.name.localeCompare(b.name));
+        fill(body, quick,
+          mine.length ? list(mine.slice(0, limit).map(foodRow), 'pick-mine') : h('p', { class: 'muted', id: 'pick-mine-empty' }, 'Foods you log, edit or add from a food pack are kept here. Everyday foods are under All.'),
+          more(mine.length - limit, 'pick-more-mine'),
+          h('button', { class: 'btn block soft', type: 'button', id: 'pick-new-food', onclick: newFood }, icon('plus'), 'New food'));
       } else {
-        const mine = [...visibleMine()].sort((a, b) => (b.uses ?? 0) - (a.uses ?? 0) || a.name.localeCompare(b.name));
+        // All: quick add, Frequent, the last few you logged, then the food packs to browse.
+        const r = recent().slice(0, 5);
         const on = packsOn();
         if (packTab !== 'all' && !on.some((p) => p.id === packTab)) packTab = 'all';
         const all = cat || on.length ? store.pickablePackFoods(packTab === 'all' ? {} : { pack: packTab }) : [];
         const packBtn = (id, label) => h('button', { type: 'button', class: 'seg-btn', dataset: { pack: id }, 'aria-pressed': String(packTab === id), onclick: () => { packTab = id; limit = PAGE; drawBody(); } }, label);
-        fill(body,
-          mine.length ? [h('h3', { class: 'food-sub' }, 'Your foods'), list(mine.slice(0, limit).map(foodRow), 'pick-mine')] : null,
-          more(mine.length - limit, 'pick-more-mine'),
-          h('h3', { class: 'food-sub' }, 'Food packs'),
+        fill(body, quick, frequentRow(),
+          r.length ? [sub('Recent'), list(r.map(recentRow), 'pick-recent')] : null,
+          sub('Food packs'),
           on.length ? [
             on.length > 1 ? h('div', { class: 'seg seg-wide pick-packs', id: 'pick-packs', role: 'group', 'aria-label': 'Pack' }, packBtn('all', 'All'), on.map((p) => packBtn(p.id, p.short))) : null,
             list(all.slice(0, limit).map(foodRow), 'pick-foods'),
@@ -208,8 +277,36 @@ export function openPicker({ date, section = sectionAt() }) {
             loadingNote(),
             h('p', { class: 'fine' }, 'Dishes and starter foods are approximate, edit to match yours. Basic ingredients are per 100 g, from USDA FoodData Central. A food is copied into your foods when you first log it.'),
           ] : h('p', { class: 'muted', id: 'pick-packs-off' }, 'Every food pack is off. Turn them on in Settings → Food log.'),
-          h('button', { class: 'btn block', type: 'button', id: 'pick-new-food', onclick: newFood }, icon('plus'), 'New food'));
+          h('button', { class: 'btn block soft', type: 'button', id: 'pick-new-food', onclick: newFood }, icon('plus'), 'New food'));
       }
+    }
+
+    /** A search, narrowed by the filter chip: All (yours, recent, packs), My foods, Meals or Recent. */
+    function searchResults(q) {
+      let rows;
+      if (tab === 'recent') {
+        const pq = parseQuery(q);
+        rows = recent().filter((r) => matchRank(r.meal ?? r.entry, pq) >= 0).map((r) => ({ ...r, kind: 'recent', group: 'recent' }));
+      } else {
+        const found = searchAll(q, { meals: meals(), foods: foods(), recent: recent(), cat, packsOff: store.packsOff(), skip: store.copiedIds() });
+        rows = tab === 'mine' ? found.filter((x) => x.group === 'mine' && x.kind === 'food') : tab === 'meals' ? found.filter((x) => x.kind === 'meal') : found;
+      }
+      const shown = rows.slice(0, limit);
+      const group = (g) => shown.filter((x) => x.group === g);
+      const rowOf = (x) => (x.kind === 'meal' ? mealRow(x.item) : x.kind === 'recent' ? recentRow(x) : foodRow(x.item));
+      const block = (g, title, id) => (group(g).length ? [sub(title), list(group(g).map(rowOf), id)] : null);
+      const any = rows.length > 0;
+      const filterName = FILTERS.find(([id]) => id === tab)[1];
+      return [
+        block('mine', 'Yours', 'pick-mine'),
+        block('recent', 'Recent', 'pick-recent-found'),
+        block('pack', 'Food packs', 'pick-pack'),
+        more(rows.length - shown.length),
+        loadingNote(),
+        !any && (cat || tab !== 'all') ? h('p', { class: 'muted', id: 'pick-none' }, tab === 'all' ? `Nothing called “${q}” yet.` : `Nothing called “${q}” in ${filterName}. Try All.`) : null,
+        (!any && cat && tab === 'all') || createOpen ? createBlock(q.slice(0, FOOD_LIMITS.name))
+          : h('button', { class: 'btn block soft', type: 'button', id: 'pick-create-open', onclick: () => { createOpen = true; drawBody(); body.querySelector('#pick-new-kcal, #pick-new-protein')?.focus(); } }, icon('plus'), `Create “${q}” as a new food`),
+      ];
     }
 
     function openDetail(kind, item) { detail = { kind, item }; drawBody(); body.querySelector('.food-qty-num')?.focus({ preventScroll: true }); body.scrollIntoView?.({ block: 'start' }); }
@@ -223,8 +320,10 @@ export function openPicker({ date, section = sectionAt() }) {
       let manage = [];
       let headName;
       let info;
+      let tag = null;
       if (kind === 'food') {
         headName = item.name;
+        tag = item.pack && !store.isMine(item.id) ? h('span', { class: 'pick-tag pick-pack' }, PACK_NAME[item.pack]) : h('span', { class: 'pick-tag mine' }, 'Mine');
         const approx = item.starter || DISH_PACKS.has(item.pack);
         info = [perText(item, { proteinOnly: po(), macros: true }), approx ? ` · ${DISH_NOTE}` : '', item.pack === 'basic' && !item.starter ? ' · USDA FoodData Central' : ''].join('');
         const paint = (n) => { total.textContent = macroText(lineFromIngredient(item, n)); };
@@ -243,9 +342,9 @@ export function openPicker({ date, section = sectionAt() }) {
             onclick: async () => { await store.removeFromMyFoods(item.id); refresh(item.id); toast(`${item.name} removed from your foods. It stays in the ${PACK_NAME[item.pack]} pack.`); },
           }, icon('minus'), 'Remove from my foods') : null,
           item.pack
-            ? h('button', { class: 'btn small soft', type: 'button', id: 'pick-hide-food', onclick: async () => { await store.hideFood(item.id); detail = null; drawBody(); toast(`${item.name} hidden. Bring it back in Settings → Food log.`); } }, icon('x'), 'Hide')
+            ? h('button', { class: 'btn small ghost', type: 'button', id: 'pick-hide-food', onclick: async () => { await store.hideFood(item.id); detail = null; drawBody(); toast(`${item.name} hidden. Bring it back in Settings → Food log.`); } }, icon('x'), 'Hide')
             : h('button', {
-              class: 'btn small danger-ghost', type: 'button', id: 'pick-delete-food',
+              class: 'btn small ghost danger-text', type: 'button', id: 'pick-delete-food',
               onclick: async () => {
                 if (!(await confirmDialog({ title: `Delete ${item.name}?`, message: 'Only the saved food goes. Everything you logged with it stays.', confirmLabel: 'Delete', danger: true }))) return;
                 await store.deleteIngredient(item.id); detail = null; drawBody();
@@ -254,6 +353,7 @@ export function openPicker({ date, section = sectionAt() }) {
         ];
       } else if (kind === 'meal') {
         headName = item.title;
+        tag = h('span', { class: 'pick-tag mine' }, 'Mine');
         info = `${macroText(mealTotals(item))} a serving${item.ingredients.length ? ` · ${item.ingredients.map((l) => l.name).join(', ')}` : ''}`;
         const paint = (n) => { const t = mealTotals(item); const x = (v) => (v == null ? null : v * n); total.textContent = macroText({ kcal: (t.kcal ?? 0) * n, protein: x(t.protein), carbs: x(t.carbs), fat: x(t.fat) }); };
         ctl = qtyControl({ unit: 'serving' }, 1, paint);
@@ -272,7 +372,7 @@ export function openPicker({ date, section = sectionAt() }) {
           h('button', { class: 'btn small soft', type: 'button', id: 'pick-edit-meal', onclick: async () => { const x = await mealSheet({ meal: item, mode: 'edit' }); if (!x) return; await store.saveMeal(x); detail = { kind, item: x }; drawBody(); } }, icon('note'), 'Edit meal'),
           h('button', { class: 'btn small soft', type: 'button', id: 'pick-copy-meal', onclick: async () => { const x = await mealSheet({ meal: duplicateMeal(item), mode: 'new' }); if (!x) return; await store.saveMeal(x); detail = { kind, item: x }; drawBody(); } }, icon('copy'), 'Copy and edit'),
           h('button', {
-            class: 'btn small danger-ghost', type: 'button', id: 'pick-delete-meal',
+            class: 'btn small ghost danger-text', type: 'button', id: 'pick-delete-meal',
             onclick: async () => {
               if (!(await confirmDialog({ title: `Delete ${item.title}?`, message: 'Only the saved meal goes. Everything you logged with it stays as it is.', confirmLabel: 'Delete', danger: true }))) return;
               await store.deleteMeal(item.id); detail = null; tab = 'meals'; drawBody();
@@ -300,8 +400,8 @@ export function openPicker({ date, section = sectionAt() }) {
         },
       }, icon('plus'), h('span', {}, `Add to ${SECTION_LABELS[section]}`));
       return h('div', { class: 'pick-detail', id: 'pick-detail' },
-        h('button', { class: 'btn small subtle pick-back', type: 'button', id: 'pick-back', onclick: () => { detail = null; drawBody(); } }, icon('chevL'), 'Back'),
-        h('h3', { class: 'pick-detail-name' }, headName, kind === 'food' && item.pack && !store.isMine(item.id) ? h('span', { class: 'pick-pack' }, PACK_NAME[item.pack]) : null),
+        h('button', { class: 'btn small ghost pick-back', type: 'button', id: 'pick-back', onclick: () => { detail = null; drawBody(); } }, icon('chevL'), 'Back'),
+        h('div', { class: 'pick-detail-head' }, foodTile(item), h('h3', { class: 'pick-detail-name' }, headName, tag)),
         h('p', { class: 'fine num' }, info),
         ctl.wrap, total, detailAdd,
         manage.length ? h('div', { class: 'pick-manage' }, manage) : null);
@@ -317,12 +417,12 @@ export function openPicker({ date, section = sectionAt() }) {
       const f = await foodSheet({});
       if (!f) return;
       try { await store.saveIngredient(f); } catch (err) { toast(err.message); return; }
-      tab = 'foods'; detail = { kind: 'food', item: store.findFood(f.id) }; drawBody();
+      tab = 'mine'; detail = { kind: 'food', item: store.findFood(f.id) }; drawBody();
     }
 
     drawBody();
     paintBar();
     requestAnimationFrame(() => search.focus());
-    return h('div', { class: 'pick' }, sec.wrap, search, tabs, body, bar);
+    return h('div', { class: 'pick' }, searchBox, tabs, body, bar);
   }
 }
