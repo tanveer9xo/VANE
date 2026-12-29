@@ -1,0 +1,663 @@
+# Basic ingredients (VANE 1.24): common single foods from USDA FoodData Central, SR Legacy (April 2018),
+# public domain under CC0 1.0. Numbers are per 100 g, exactly as USDA gives them (rounded: kcal to 1, grams to 0.1).
+# Carbs are USDA's "carbohydrate, by difference" (fibre included). tools/foodpacks/build.mjs reads this list.
+# name | USDA description (a regular expression; the shortest non-brand match wins) | usual serving in g
+## Eggs
+Egg, whole (raw) | ^Egg, whole, raw, fresh$ | 50
+Egg, hard-boiled | ^Egg, whole, cooked, hard-boiled$ | 50
+Egg, fried | ^Egg, whole, cooked, fried$ | 46
+Egg, scrambled | ^Egg, whole, cooked, scrambled$ | 61
+Egg, poached | ^Egg, whole, cooked, poached$ | 50
+Egg white (raw) | ^Egg, white, raw, fresh$ | 33
+Egg yolk (raw) | ^Egg, yolk, raw, fresh$ | 17
+Omelette (plain) | ^Egg, whole, cooked, omelet$ | 120
+Duck egg | ^Egg, duck, whole, fresh, raw$ | 70
+Quail egg | ^Egg, quail, whole, fresh, raw$ | 9
+## Dairy
+Milk, whole (3.25%) | ^Milk, whole, 3.25% milkfat, with added vitamin D$ | 244
+Milk, 2% (reduced fat) | ^Milk, reduced fat, fluid, 2% milkfat, with added vitamin A and vitamin D$ | 244
+Milk, 1% (low fat) | ^Milk, lowfat, fluid, 1% milkfat, with added vitamin A and vitamin D$ | 244
+Milk, skim (nonfat) | ^Milk, nonfat, fluid, with added vitamin A and vitamin D \(fat free or skim\)$ | 245
+Buffalo milk | ^Milk, indian buffalo, fluid$ | 244
+Goat milk | ^Milk, goat, fluid, with added vitamin D$ | 244
+Milk powder, whole | ^Milk, dry, whole, without added vitamin D$ | 25
+Milk powder, skimmed | ^Milk, dry, nonfat, regular, without added vitamin A and vitamin D$ | 25
+Condensed milk, sweetened | ^Milk, canned, condensed, sweetened$ | 20
+Evaporated milk | ^Milk, canned, evaporated, with added vitamin D and without added vitamin A$ | 30
+Buttermilk, low fat | ^Milk, buttermilk, fluid, cultured, lowfat$ | 245
+Chocolate milk | ^Milk, chocolate, fluid, commercial, whole, with added vitamin A and vitamin D$ | 250
+Yogurt, plain whole milk | ^Yogurt, plain, whole milk$ | 150
+Yogurt, plain low fat | ^Yogurt, plain, low fat$ | 150
+Yogurt, plain skim | ^Yogurt, plain, skim milk$ | 150
+Greek yogurt, plain nonfat | ^Yogurt, Greek, plain, nonfat$ | 170
+Greek yogurt, plain whole milk | ^Yogurt, Greek, plain, whole milk$ | 170
+Greek yogurt, plain low fat | ^Yogurt, Greek, plain, lowfat$ | 170
+Yogurt, fruit low fat | ^Yogurt, fruit, low fat, 10 grams protein per 8 ounce$ | 150
+Cottage cheese, 2% | ^Cheese, cottage, lowfat, 2% milkfat$ | 113
+Cottage cheese, 4% (creamed) | ^Cheese, cottage, creamed, large or small curd$ | 113
+Cheddar cheese | ^Cheese, cheddar$ | 28
+Mozzarella, whole milk | ^Cheese, mozzarella, whole milk$ | 28
+Mozzarella, part skim | ^Cheese, mozzarella, part skim milk$ | 28
+Parmesan, grated | ^Cheese, parmesan, grated$ | 5
+Parmesan, hard | ^Cheese, parmesan, hard$ | 10
+Feta cheese | ^Cheese, feta$ | 28
+Cream cheese | ^Cheese, cream$ | 15
+Swiss cheese | ^Cheese, swiss$ | 28
+Processed cheese slice | ^Cheese, pasteurized process, American, fortified with vitamin D$ | 21
+Ricotta, part skim | ^Cheese, ricotta, part skim milk$ | 62
+Ricotta, whole milk | ^Cheese, ricotta, whole milk$ | 62
+Goat cheese, soft | ^Cheese, goat, soft type$ | 28
+Gouda cheese | ^Cheese, gouda$ | 28
+Brie cheese | ^Cheese, brie$ | 28
+Blue cheese | ^Cheese, blue$ | 28
+Provolone cheese | ^Cheese, provolone$ | 28
+Butter, salted | ^Butter, salted$ | 5
+Butter, unsalted | ^Butter, without salt$ | 5
+Cream, heavy (whipping) | ^Cream, fluid, heavy whipping$ | 15
+Cream, light (single) | ^Cream, fluid, light \(coffee cream or table cream\)$ | 15
+Half and half | ^Cream, fluid, half and half$ | 15
+Sour cream | ^Cream, sour, cultured$ | 15
+Whipped cream (aerosol) | ^Cream, whipped, cream topping, pressurized$ | 10
+Ice cream, vanilla | ^Ice creams, vanilla$ | 66
+Ice cream, chocolate | ^Ice creams, chocolate$ | 66
+Frozen yogurt, vanilla | ^Frozen yogurts, vanilla, soft-serve$ | 72
+Whey protein isolate powder | ^Beverages, Whey protein powder isolate$ | 30
+## Poultry
+Chicken breast, raw | ^Chicken, broiler or fryers, breast, skinless, boneless, meat only, raw$ | 120
+Chicken breast, stewed | ^Chicken, broilers or fryers, breast, meat only, cooked, stewed$ | 100
+Chicken breast, fried | ^Chicken, broilers or fryers, breast, meat only, cooked, fried$ | 100
+Chicken breast with skin, roasted | ^Chicken, broilers or fryers, breast, meat and skin, cooked, roasted$ | 100
+Chicken thigh, raw | ^Chicken, broilers or fryers, dark meat, thigh, meat only, raw$ | 100
+Chicken thigh, roasted | ^Chicken, broilers or fryers, thigh, meat only, cooked, roasted$ | 100
+Chicken thigh, stewed | ^Chicken, broilers or fryers, thigh, meat only, cooked, stewed$ | 100
+Chicken thigh with skin, roasted | ^Chicken, broilers or fryers, thigh, meat and skin, cooked, roasted$ | 100
+Chicken drumstick, roasted | ^Chicken, broilers or fryers, dark meat, drumstick, meat only, cooked, roasted$ | 75
+Chicken drumstick with skin, roasted | ^Chicken, broilers or fryers, drumstick, meat and skin, cooked, roasted$ | 75
+Chicken leg, roasted | ^Chicken, broilers or fryers, leg, meat only, cooked, roasted$ | 100
+Chicken wing, roasted | ^Chicken, broilers or fryers, wing, meat only, cooked, roasted$ | 30
+Chicken wing with skin, fried | ^Chicken, broilers or fryers, wing, meat and skin, cooked, fried, flour$ | 32
+Chicken, whole meat, roasted | ^Chicken, broilers or fryers, meat only, cooked, roasted$ | 100
+Chicken, whole meat, raw | ^Chicken, broilers or fryers, meat only, raw$ | 100
+Chicken mince (ground), raw | ^Chicken, ground, raw$ | 100
+Chicken mince (ground), cooked | ^Chicken, ground, crumbles, cooked, pan-browned$ | 100
+Chicken liver, cooked | ^Chicken, liver, all classes, cooked, simmered$ | 80
+Chicken gizzard, cooked | ^Chicken, gizzard, all classes, cooked, simmered$ | 80
+Turkey breast, roasted | ^Turkey, whole, breast, meat only, cooked, roasted$ | 100
+Turkey mince (ground), cooked | ^Turkey, ground, cooked$ | 100
+Turkey, dark meat, roasted | ^Turkey, whole, dark meat, cooked, roasted$ | 100
+Turkey slices (deli) | ^Turkey breast, sliced, prepackaged$ | 56
+Duck, meat only, roasted | ^Duck, domesticated, meat only, cooked, roasted$ | 100
+Chicken breast, skinless, braised | ^Chicken, broiler or fryers, breast, skinless, boneless, meat only, cooked, braised$ | 100
+## Meat
+Beef mince 95% lean, raw | ^Beef, ground, 95% lean meat / 5% fat, raw$ | 100
+Beef mince 90% lean, raw | ^Beef, ground, 90% lean meat / 10% fat, raw$ | 100
+Beef mince 85% lean, raw | ^Beef, ground, 85% lean meat / 15% fat, raw$ | 100
+Beef mince 80% lean, raw | ^Beef, ground, 80% lean meat / 20% fat, raw$ | 100
+Beef mince 95% lean, pan-browned | ^Beef, ground, 95% lean meat / 5% fat, crumbles, cooked, pan-browned$ | 100
+Beef mince 90% lean, pan-browned | ^Beef, ground, 90% lean meat / 10% fat, crumbles, cooked, pan-browned$ | 100
+Beef mince 85% lean, pan-browned | ^Beef, ground, 85% lean meat / 15% fat, crumbles, cooked, pan-browned$ | 100
+Beef mince 80% lean, pan-browned | ^Beef, ground, 80% lean meat / 20% fat, crumbles, cooked, pan-browned$ | 100
+Beef patty 85% lean, broiled | ^Beef, ground, 85% lean meat / 15% fat, patty, cooked, broiled$ | 85
+Beef sirloin steak, grilled | ^Beef, top sirloin, steak, separable lean only, trimmed to 1/8" fat, choice, cooked, broiled$ | 150
+Beef ribeye steak, grilled | ^Beef, rib eye steak, boneless, lip off, separable lean only, trimmed to 0" fat, choice, cooked, grilled$ | 150
+Beef tenderloin, grilled | ^Beef, tenderloin, steak, separable lean only, trimmed to 1/8" fat, choice, cooked, broiled$ | 150
+Beef flank steak, grilled | ^Beef, flank, steak, separable lean only, trimmed to 0" fat, choice, cooked, broiled$ | 150
+Beef brisket, braised | ^Beef, brisket, flat half, separable lean only, trimmed to 0" fat, all grades, cooked, braised$ | 100
+Beef chuck roast, braised | ^Beef, chuck, arm pot roast, separable lean only, trimmed to 0" fat, choice, cooked, braised$ | 100
+Beef stew meat (chuck), braised | ^Beef, chuck for stew, separable lean and fat, all grades, cooked, braised$ | 100
+Beef liver, pan-fried | ^Beef, variety meats and by-products, liver, cooked, pan-fried$ | 80
+Corned beef | ^Beef, cured, corned beef, brisket, cooked$ | 85
+Beef jerky | ^Snacks, beef jerky, chopped and formed$ | 28
+Pork chop, lean, broiled | ^Pork, fresh, loin, center loin \(chops\), bone-in, separable lean only, cooked, broiled$ | 120
+Pork tenderloin, roasted | ^Pork, fresh, loin, tenderloin, separable lean only, cooked, roasted$ | 100
+Pork mince (ground), cooked | ^Pork, fresh, ground, cooked$ | 100
+Pork shoulder, roasted | ^Pork, fresh, shoulder, whole, separable lean only, cooked, roasted$ | 100
+Pork belly, raw | ^Pork, fresh, belly, raw$ | 50
+Pork ribs, roasted | ^Pork, fresh, spareribs, separable lean and fat, cooked, braised$ | 100
+Bacon, raw | ^Pork, cured, bacon, unprepared$ | 15
+Bacon, cooked | ^Pork, cured, bacon, cooked, baked$ | 8
+Ham, sliced | ^Ham, sliced, regular \(approximately 11% fat\)$ | 56
+Ham, lean, roasted | ^Pork, cured, ham, boneless, extra lean \(approximately 5% fat\), roasted$ | 85
+Pork sausage, cooked | ^Pork sausage, link/patty, cooked, pan-fried$ | 50
+Salami | ^Salami, cooked, beef and pork$ | 28
+Pepperoni | ^Pepperoni, beef and pork, sliced$ | 28
+Hot dog (frankfurter) | ^Frankfurter, beef, unheated$ | 45
+Chicken sausage | ^Sausage, chicken, beef, pork, skinless, smoked$ | 50
+Lamb leg, roasted | ^Lamb, leg, whole \(shank and sirloin\), separable lean only, trimmed to 1/4" fat, choice, cooked, roasted$ | 100
+Lamb loin chop, broiled | ^Lamb, loin, separable lean only, trimmed to 1/4" fat, choice, cooked, broiled$ | 100
+Lamb mince (ground), broiled | ^Lamb, ground, cooked, broiled$ | 100
+Lamb shoulder, braised | ^Lamb, shoulder, arm, separable lean only, trimmed to 1/4" fat, choice, cooked, braised$ | 100
+Goat meat (mutton), roasted | ^Game meat, goat, cooked, roasted$ | 100
+Goat meat (mutton), raw | ^Game meat, goat, raw$ | 100
+Venison, roasted | ^Game meat, deer, cooked, roasted$ | 100
+Bison, mince, cooked | ^Game meat, bison, ground, cooked, pan-broiled$ | 100
+Veal, cooked | ^Veal, composite of trimmed retail cuts, separable lean only, cooked$ | 100
+Rabbit, roasted | ^Game meat, rabbit, domesticated, composite of cuts, cooked, roasted$ | 100
+## Fish and seafood
+Salmon, Atlantic farmed, raw | ^Fish, salmon, Atlantic, farmed, raw$ | 120
+Salmon, Atlantic farmed, cooked | ^Fish, salmon, Atlantic, farmed, cooked, dry heat$ | 120
+Salmon, wild, cooked | ^Fish, salmon, Atlantic, wild, cooked, dry heat$ | 120
+Salmon, pink, canned | ^Fish, salmon, pink, canned, drained solids$ | 85
+Salmon, smoked | ^Fish, salmon, chinook, smoked$ | 50
+Tuna, canned in water | ^Fish, tuna, light, canned in water, drained solids$ | 85
+Tuna, canned in oil | ^Fish, tuna, light, canned in oil, drained solids$ | 85
+Tuna, fresh, cooked | ^Fish, tuna, fresh, yellowfin, raw$ | 120
+Cod, cooked | ^Fish, cod, Atlantic, cooked, dry heat$ | 120
+Tilapia, cooked | ^Fish, tilapia, cooked, dry heat$ | 120
+Tilapia, raw | ^Fish, tilapia, raw$ | 120
+Mackerel, Atlantic, cooked | ^Fish, mackerel, Atlantic, cooked, dry heat$ | 100
+Sardines, canned in oil | ^Fish, sardine, Atlantic, canned in oil, drained solids with bone$ | 85
+Pompano, cooked | ^Fish, pompano, florida, cooked, dry heat$ | 100
+Carp, cooked | ^Fish, carp, cooked, dry heat$ | 100
+Catfish, cooked | ^Fish, catfish, channel, farmed, cooked, dry heat$ | 100
+Haddock, cooked | ^Fish, haddock, cooked, dry heat$ | 120
+Halibut, cooked | ^Fish, halibut, Atlantic and Pacific, cooked, dry heat$ | 120
+Trout, rainbow farmed, cooked | ^Fish, trout, rainbow, farmed, cooked, dry heat$ | 100
+Sea bass, cooked | ^Fish, sea bass, mixed species, cooked, dry heat$ | 100
+Snapper, cooked | ^Fish, snapper, mixed species, cooked, dry heat$ | 100
+Pollock, cooked | ^Fish, pollock, Alaska, cooked$ | 100
+Swordfish, cooked | ^Fish, swordfish, cooked, dry heat$ | 100
+Anchovies, canned in oil | ^Fish, anchovy, european, canned in oil, drained solids$ | 20
+Herring, pickled | ^Fish, herring, Atlantic, pickled$ | 50
+Fish fingers (frozen, heated) | ^Fish, fish sticks, frozen, prepared$ | 85
+Prawns / shrimp, raw | ^Crustaceans, shrimp, raw$ | 100
+Prawns / shrimp, cooked | ^Crustaceans, shrimp, cooked$ | 100
+Crab, cooked | ^Crustaceans, crab, blue, cooked, moist heat$ | 85
+Lobster, cooked | ^Crustaceans, lobster, northern, cooked, moist heat$ | 85
+Squid (calamari), raw | ^Mollusks, squid, mixed species, raw$ | 85
+Squid (calamari), fried | ^Mollusks, squid, mixed species, cooked, fried$ | 85
+Mussels, cooked | ^Mollusks, mussel, blue, cooked, moist heat$ | 85
+Clams, cooked | ^Mollusks, clam, mixed species, cooked, moist heat$ | 85
+Oysters, raw | ^Mollusks, oyster, eastern, wild, raw$ | 85
+Scallops, cooked | ^Mollusks, scallop, \(bay and sea\), cooked, steamed$ | 85
+Surimi (crab sticks) | ^Fish, surimi$ | 85
+## Grains, flours, pasta
+Rice, white long-grain, raw | ^Rice, white, long-grain, regular, raw, enriched$ | 75
+Rice, white long-grain, cooked | ^Rice, white, long-grain, regular, enriched, cooked$ | 160
+Rice, brown long-grain, raw | ^Rice, brown, long-grain, raw$ | 75
+Rice, brown long-grain, cooked | ^Rice, brown, long-grain, cooked$ | 160
+Rice, parboiled, cooked | ^Rice, white, long-grain, parboiled, enriched, cooked$ | 160
+Rice, short-grain, cooked | ^Rice, white, short-grain, enriched, cooked$ | 160
+Rice, sticky (glutinous), cooked | ^Rice, white, glutinous, unenriched, cooked$ | 160
+Wild rice, cooked | ^Wild rice, cooked$ | 160
+Rice flour, white | ^Rice flour, white, unenriched$ | 30
+Rice noodles, cooked | ^Rice noodles, cooked$ | 175
+Rice noodles, dry | ^Rice noodles, dry$ | 56
+Oatmeal, cooked with water | ^Cereals, oats, regular and quick, unenriched, cooked with water \(includes boiling and microwaving\), without salt$ | 234
+Oat bran, raw | ^Oat bran, raw$ | 30
+Whole wheat flour (atta) | ^Wheat flour, whole-grain$ | 30
+All-purpose flour (maida) | ^Wheat flour, white, all-purpose, enriched, bleached$ | 30
+Bread flour | ^Wheat flour, white, bread, enriched$ | 30
+Semolina (sooji), dry | ^Semolina, enriched$ | 40
+Semolina, unenriched | ^Semolina, unenriched$ | 40
+Gram flour (besan) | ^Chickpea flour \(besan\)$ | 30
+Cornmeal (makki atta) | ^Cornmeal, whole-grain, yellow$ | 30
+Cornflour (corn starch) | ^Cornstarch$ | 8
+Millet (bajra), raw | ^Millet, raw$ | 50
+Millet (bajra), cooked | ^Millet, cooked$ | 174
+Pearl millet flour (bajra atta) | ^Millet flour$ | 30
+Sorghum (jowar) grain | ^Sorghum grain$ | 50
+Sorghum flour (jowar atta) | ^Sorghum flour, whole-grain$ | 30
+Amaranth grain (rajgira), raw | ^Amaranth grain, uncooked$ | 50
+Amaranth grain, cooked | ^Amaranth grain, cooked$ | 120
+Barley, pearled, cooked | ^Barley, pearled, cooked$ | 157
+Barley, pearled, raw | ^Barley, pearled, raw$ | 50
+Bulgur, cooked | ^Bulgur, cooked$ | 182
+Bulgur (dalia), dry | ^Bulgur, dry$ | 40
+Couscous, cooked | ^Couscous, cooked$ | 157
+Couscous, dry | ^Couscous, dry$ | 40
+Quinoa, cooked | ^Quinoa, cooked$ | 185
+Quinoa, raw | ^Quinoa, uncooked$ | 45
+Buckwheat (kuttu) groats, cooked | ^Buckwheat groats, roasted, cooked$ | 168
+Buckwheat flour (kuttu atta) | ^Buckwheat flour, whole-groat$ | 30
+Pasta, dry | ^Pasta, dry, enriched$ | 56
+Pasta, cooked | ^Pasta, cooked, enriched, without added salt$ | 140
+Whole wheat pasta, cooked | ^Pasta, whole-wheat, cooked$ | 140
+Whole wheat pasta, dry | ^Pasta, whole-wheat, dry$ | 56
+Egg noodles, cooked | ^Noodles, egg, enriched, cooked$ | 160
+Chow mein noodles, dry (fried) | ^Noodles, chinese, chow mein$ | 45
+Soba noodles, cooked | ^Noodles, japanese, soba, cooked$ | 114
+Fresh pasta, cooked | ^Pasta, fresh-refrigerated, plain, cooked$ | 140
+Vermicelli / pasta, dry (unenriched) | ^Pasta, dry, unenriched$ | 40
+Corn tortilla | ^Tortillas, ready-to-bake or -fry, corn$ | 26
+Flour tortilla | ^Tortillas, ready-to-bake or -fry, flour, refrigerated$ | 45
+Popcorn, air-popped | ^Snacks, popcorn, air-popped$ | 8
+Popcorn, oil-popped | ^Snacks, popcorn, oil-popped, microwave, regular flavor, no trans fat$ | 28
+Wheat germ | ^Wheat germ, crude$ | 15
+Wheat bran | ^Wheat bran, crude$ | 15
+Granola, homemade | ^Cereals ready-to-eat, granola, homemade$ | 50
+Puffed rice (murmura) | ^Cereals ready-to-eat, rice, puffed, fortified$ | 14
+Puffed wheat | ^Cereals ready-to-eat, wheat, puffed, fortified$ | 12
+Wheat and bran flakes with fruit and nuts | ^Cereals ready-to-eat, wheat and bran, presweetened with nuts and fruits$ | 30
+Farina (wheat porridge), cooked | ^Cereals, farina, enriched, assorted brands including CREAM OF WHEAT, quick \(1-3 minutes\), cooked with water, without salt$ | 240
+Grits, cooked | ^Cereals, corn grits, white, regular and quick, enriched, cooked with water, without salt$ | 240
+## Bread and bakery
+White bread | ^Bread, white, commercially prepared \(includes soft bread crumbs\)$ | 28
+White bread, toasted | ^Bread, white, commercially prepared, toasted$ | 25
+Whole wheat bread | ^Bread, whole-wheat, commercially prepared$ | 32
+Whole wheat bread, toasted | ^Bread, whole-wheat, commercially prepared, toasted$ | 29
+Multigrain bread | ^Bread, multi-grain \(includes whole-grain\)$ | 26
+Rye bread | ^Bread, rye$ | 32
+French bread (includes sourdough) | ^Bread, french or vienna \(includes sourdough\)$ | 64
+Italian bread | ^Bread, Italian$ | 30
+Pita, white | ^Bread, pita, white, enriched$ | 60
+Pita, whole wheat | ^Bread, pita, whole-wheat$ | 64
+Naan (plain) | ^Bread, naan, plain, commercially prepared, refrigerated$ | 90
+Naan, whole wheat | ^Bread, naan, whole wheat, commercially prepared, refrigerated$ | 90
+Chapati / roti (plain, commercial) | ^Bread, chapati or roti, plain, commercially prepared$ | 68
+Chapati / roti, whole wheat | ^Bread, chapati or roti, whole wheat, commercially prepared, frozen$ | 68
+Paratha, whole wheat (commercial) | ^Bread, paratha, whole wheat, commercially prepared, frozen$ | 79
+Bagel, plain | ^Bagels, plain, enriched, with calcium propionate \(includes onion, poppy, sesame\)$ | 105
+Bagel, whole wheat | ^Bagels, wheat$ | 98
+English muffin | ^Muffins, English, plain, enriched, with ca prop \(includes sourdough\)$ | 57
+Dinner roll | ^Rolls, dinner, plain, commercially prepared \(includes brown-and-serve\)$ | 28
+Hamburger bun | ^Rolls, hamburger or hotdog, plain$ | 44
+Croissant, butter | ^Croissants, butter$ | 57
+Muffin, blueberry | ^Muffins, blueberry, commercially prepared \(Includes mini-muffins\)$ | 113
+Doughnut, glazed | ^Doughnuts, yeast-leavened, glazed, enriched \(includes honey buns\)$ | 60
+Doughnut, cake type | ^Doughnuts, cake-type, plain \(includes unsugared, old-fashioned\)$ | 47
+Pancake, plain (homemade) | ^Pancakes, plain, prepared from recipe$ | 77
+Waffle, plain (homemade) | ^Waffles, plain, prepared from recipe$ | 75
+Crackers, plain (saltines) | ^Crackers, saltines \(includes oyster, soda, soup\)$ | 15
+Crackers, whole wheat | ^Crackers, whole-wheat$ | 28
+Crispbread, rye | ^Crackers, rye, wafers, plain$ | 22
+Rice cakes, brown rice | ^Snacks, rice cakes, brown rice, plain, unsalted$ | 9
+Melba toast | ^Crackers, melba toast, plain$ | 15
+Cookies, chocolate chip | ^Cookies, chocolate chip, commercially prepared, regular, higher fat, enriched$ | 30
+Cookies, oatmeal | ^Cookies, oatmeal, commercially prepared, regular$ | 30
+Graham crackers, low fat | ^Cookies, graham crackers, plain or honey, lowfat$ | 28
+Vanilla wafers, lower fat | ^Cookies, vanilla wafers, lower fat$ | 30
+Cake, sponge | ^Cake, sponge, commercially prepared$ | 38
+Cake, chocolate with frosting | ^Cake, chocolate, commercially prepared with chocolate frosting, in-store bakery$ | 64
+Cheesecake | ^Cake, cheesecake, commercially prepared$ | 80
+Brownie | ^Cookies, brownies, commercially prepared$ | 56
+Pie, apple | ^Pie, apple, commercially prepared, enriched flour$ | 125
+Puff pastry, baked | ^Puff pastry, frozen, ready-to-bake, baked$ | 40
+Breadcrumbs, plain | ^Bread, crumbs, dry, grated, plain$ | 15
+## Legumes and soy
+Lentils (masoor), raw | ^Lentils, raw$ | 50
+Red lentils (masoor dal), raw | ^Lentils, pink or red, raw$ | 50
+Lentils, cooked | ^Lentils, mature seeds, cooked, boiled, without salt$ | 198
+Sprouted lentils, raw | ^Lentils, sprouted, raw$ | 77
+Moong beans (whole), raw | ^Mung beans, mature seeds, raw$ | 50
+Moong beans, cooked | ^Mung beans, mature seeds, cooked, boiled, without salt$ | 202
+Moong sprouts, raw | ^Mung beans, mature seeds, sprouted, raw$ | 104
+Urad (black gram), raw | ^Mungo beans, mature seeds, raw$ | 50
+Urad (black gram), cooked | ^Mungo beans, mature seeds, cooked, boiled, without salt$ | 180
+Chickpeas (kabuli chana), raw | ^Chickpeas \(garbanzo beans, bengal gram\), mature seeds, raw$ | 50
+Chickpeas, cooked | ^Chickpeas \(garbanzo beans, bengal gram\), mature seeds, cooked, boiled, without salt$ | 164
+Chickpeas, canned | ^Chickpeas \(garbanzo beans, bengal gram\), mature seeds, canned, drained, rinsed in tap water$ | 150
+Kidney beans (rajma), raw | ^Beans, kidney, all types, mature seeds, raw$ | 50
+Kidney beans, cooked | ^Beans, kidney, all types, mature seeds, cooked, boiled, without salt$ | 177
+Kidney beans, canned | ^Beans, kidney, red, mature seeds, canned, drained solids$ | 150
+Black beans, cooked | ^Beans, black, mature seeds, cooked, boiled, without salt$ | 172
+Black beans, raw | ^Beans, black, mature seeds, raw$ | 50
+Pinto beans, cooked | ^Beans, pinto, mature seeds, cooked, boiled, without salt$ | 171
+Navy beans, cooked | ^Beans, navy, mature seeds, cooked, boiled, without salt$ | 182
+Baked beans, canned | ^Beans, baked, canned, plain or vegetarian$ | 130
+Refried beans | ^Refried beans, canned, traditional style$ | 120
+Black-eyed peas (lobia), cooked | ^Cowpeas, common \(blackeyes, crowder, southern\), mature seeds, cooked, boiled, without salt$ | 172
+Black-eyed peas (lobia), raw | ^Cowpeas, common \(blackeyes, crowder, southern\), mature seeds, raw$ | 50
+Split peas, cooked | ^Peas, split, mature seeds, cooked, boiled, without salt$ | 196
+Split peas, raw | ^Peas, green, split, mature seeds, raw$ | 50
+Pigeon peas (toor/arhar), raw | ^Pigeon peas \(red gram\), mature seeds, raw$ | 50
+Pigeon peas (toor/arhar), cooked | ^Pigeon peas \(red gram\), mature seeds, cooked, boiled, without salt$ | 168
+Moth beans, cooked | ^Mothbeans, mature seeds, cooked, boiled, without salt$ | 177
+Hyacinth beans (sem, val), cooked | ^Hyacinth beans, mature seeds, cooked, boiled, without salt$ | 170
+Lima beans, cooked | ^Lima beans, large, mature seeds, cooked, boiled, without salt$ | 188
+Cannellini (white beans), cooked | ^Beans, white, mature seeds, cooked, boiled, without salt$ | 179
+Edamame, cooked | ^Edamame, frozen, prepared$ | 155
+Soybeans, cooked | ^Soybeans, mature cooked, boiled, without salt$ | 172
+Soybeans, roasted | ^Soybeans, mature seeds, roasted, no salt added$ | 30
+Soy flour, defatted | ^Soy flour, defatted$ | 30
+Soy flour, full-fat | ^Soy flour, full-fat, raw$ | 30
+Tofu, soft (silken) | ^Tofu, soft, prepared with calcium sulfate and magnesium chloride \(nigari\)$ | 100
+Tofu, extra firm | ^Tofu, extra firm, prepared with nigari$ | 100
+Tofu, fried | ^Tofu, fried$ | 50
+Tempeh | ^Tempeh$ | 85
+Soy milk, unsweetened | ^Soymilk \(all flavors\), unsweetened, with added calcium, vitamins A and D$ | 243
+Soy milk, sweetened | ^Soymilk, original and vanilla, with added calcium, vitamins A and D$ | 243
+Hummus | ^Hummus, commercial$ | 30
+Falafel | ^Falafel, home-prepared$ | 17
+Peanuts, raw | ^Peanuts, all types, raw$ | 30
+Peanuts, oil-roasted salted | ^Peanuts, all types, oil-roasted, with salt$ | 30
+Peanut butter, smooth | ^Peanut butter, smooth style, without salt$ | 16
+Peanut butter, chunky | ^Peanut butter, chunk style, without salt$ | 16
+Peanut flour, defatted | ^Peanut flour, defatted$ | 15
+Miso | ^Miso$ | 17
+Natto | ^Natto$ | 50
+Bean sprouts (soy), raw | ^Soybeans, mature seeds, sprouted, raw$ | 70
+## Vegetables
+Potato, raw | ^Potatoes, flesh and skin, raw$ | 170
+Potato, boiled (without skin) | ^Potatoes, boiled, cooked without skin, flesh, without salt$ | 150
+Potato, baked (with skin) | ^Potatoes, baked, flesh and skin, without salt$ | 170
+Mashed potato (with milk) | ^Potatoes, mashed, home-prepared, whole milk added$ | 210
+Mashed potato (milk and butter) | ^Potatoes, mashed, home-prepared, whole milk and butter added$ | 210
+French fries, oven-baked | ^Potatoes, french fried, all types, salt not added in processing, frozen, oven-heated$ | 100
+Hash browns | ^Potatoes, hash brown, home-prepared$ | 100
+Sweet potato, raw | ^Sweet potato, raw, unprepared$ | 130
+Sweet potato, baked | ^Sweet potato, cooked, baked in skin, flesh, without salt$ | 114
+Sweet potato, boiled | ^Sweet potato, cooked, boiled, without skin$ | 150
+Yam, cooked | ^Yam, cooked, boiled, drained, or baked, without salt$ | 136
+Taro (arbi), cooked | ^Taro, cooked, without salt$ | 132
+Cassava (tapioca root), raw | ^Cassava, raw$ | 100
+Tapioca pearls (sabudana), dry | ^Tapioca, pearl, dry$ | 40
+Onion, raw | ^Onions, raw$ | 110
+Onion, sautéed | ^Onions, cooked, boiled, drained, without salt$ | 100
+Spring onion (scallion), raw | ^Onions, spring or scallions \(includes tops and bulb\), raw$ | 15
+Shallots, raw | ^Shallots, raw$ | 10
+Garlic, raw | ^Garlic, raw$ | 3
+Ginger root, raw | ^Ginger root, raw$ | 5
+Tomato, raw | ^Tomatoes, red, ripe, raw, year round average$ | 123
+Tomato, cooked | ^Tomatoes, red, ripe, cooked$ | 120
+Tomato puree, canned | ^Tomato products, canned, puree, without salt added$ | 60
+Tomato paste | ^Tomato products, canned, paste, without salt added$ | 16
+Tomatoes, canned (chopped) | ^Tomatoes, red, ripe, canned, packed in tomato juice$ | 120
+Spinach (palak), raw | ^Spinach, raw$ | 30
+Spinach (palak), cooked | ^Spinach, cooked, boiled, drained, without salt$ | 180
+Spinach, frozen, cooked | ^Spinach, frozen, chopped or leaf, cooked, boiled, drained, without salt$ | 95
+Mustard greens (sarson), raw | ^Mustard greens, raw$ | 56
+Mustard greens (sarson), cooked | ^Mustard greens, cooked, boiled, drained, without salt$ | 140
+Kale, raw | ^Kale, raw$ | 21
+Kale, cooked | ^Kale, cooked, boiled, drained, without salt$ | 118
+Lettuce, romaine | ^Lettuce, cos or romaine, raw$ | 47
+Lettuce, iceberg | ^Lettuce, iceberg \(includes crisphead types\), raw$ | 72
+Lettuce, green leaf | ^Lettuce, green leaf, raw$ | 36
+Lettuce, red leaf | ^Lettuce, red leaf, raw$ | 28
+Arugula (rocket) | ^Arugula, raw$ | 20
+Cabbage, raw | ^Cabbage, raw$ | 89
+Cabbage, cooked | ^Cabbage, common, cooked, boiled, drained, with salt$ | 75
+Red cabbage, raw | ^Cabbage, red, raw$ | 89
+Chinese cabbage (bok choy), raw | ^Cabbage, chinese \(pak-choi\), raw$ | 70
+Bok choy, cooked | ^Cabbage, chinese \(pak-choi\), cooked, boiled, drained, without salt$ | 170
+Cauliflower (gobi), raw | ^Cauliflower, raw$ | 107
+Cauliflower (gobi), cooked | ^Cauliflower, cooked, boiled, drained, without salt$ | 124
+Broccoli, raw | ^Broccoli, raw$ | 91
+Broccoli, cooked | ^Broccoli, cooked, boiled, drained, without salt$ | 156
+Brussels sprouts, cooked | ^Brussels sprouts, cooked, boiled, drained, without salt$ | 156
+Carrot, raw | ^Carrots, raw$ | 61
+Carrot, cooked | ^Carrots, cooked, boiled, drained, without salt$ | 156
+Beetroot, raw | ^Beets, raw$ | 136
+Beetroot, cooked | ^Beets, cooked, boiled, drained$ | 85
+Radish (mooli), raw | ^Radishes, raw$ | 58
+Daikon (white radish), raw | ^Radishes, oriental, raw$ | 116
+Turnip (shalgam), cooked | ^Turnips, cooked, boiled, drained, without salt$ | 156
+Cucumber (with peel) | ^Cucumber, with peel, raw$ | 100
+Zucchini, raw | ^Squash, summer, zucchini, includes skin, raw$ | 113
+Zucchini, cooked | ^Squash, summer, zucchini, includes skin, cooked, boiled, drained, without salt$ | 180
+Pumpkin (kaddu), raw | ^Pumpkin, raw$ | 116
+Pumpkin (kaddu), cooked | ^Pumpkin, cooked, boiled, drained, without salt$ | 245
+Butternut squash, baked | ^Squash, winter, butternut, cooked, baked, without salt$ | 205
+Bottle gourd (lauki), raw | ^Gourd, white-flowered \(calabash\), raw$ | 116
+Bottle gourd (lauki), cooked | ^Gourd, white-flowered \(calabash\), cooked, boiled, drained, without salt$ | 146
+Bitter gourd (karela), raw | ^Balsam-pear \(bitter gourd\), pods, raw$ | 93
+Bitter gourd (karela), cooked | ^Balsam-pear \(bitter gourd\), pods, cooked, boiled, drained, without salt$ | 124
+Ridge or sponge gourd (turai), cooked | ^Gourd, dishcloth \(towelgourd\), cooked, boiled, drained, without salt$ | 178
+Eggplant (brinjal), raw | ^Eggplant, raw$ | 82
+Eggplant (brinjal), cooked | ^Eggplant, cooked, boiled, drained, without salt$ | 99
+Okra (bhindi), raw | ^Okra, raw$ | 100
+Okra (bhindi), cooked | ^Okra, cooked, boiled, drained, without salt$ | 160
+Bell pepper, green, raw | ^Peppers, sweet, green, raw$ | 119
+Bell pepper, red, raw | ^Peppers, sweet, red, raw$ | 119
+Bell pepper, yellow, raw | ^Peppers, sweet, yellow, raw$ | 186
+Bell pepper, cooked | ^Peppers, sweet, green, cooked, boiled, drained, without salt$ | 136
+Green chilli, raw | ^Peppers, hot chili, green, raw$ | 5
+Red chilli, raw | ^Peppers, hot chili, red, raw$ | 5
+Jalapeño, raw | ^Peppers, jalapeno, raw$ | 14
+Green peas (matar), raw | ^Peas, green, raw$ | 72
+Green peas, cooked | ^Peas, green, cooked, boiled, drained, without salt$ | 80
+Green peas, frozen, cooked | ^Peas, green, frozen, cooked, boiled, drained, without salt$ | 80
+Green beans, raw | ^Beans, snap, green, raw$ | 100
+Green beans, cooked | ^Beans, snap, green, cooked, boiled, drained, without salt$ | 125
+Sweet corn, raw | ^Corn, sweet, yellow, raw$ | 90
+Sweet corn, cooked | ^Corn, sweet, yellow, cooked, boiled, drained, without salt$ | 150
+Sweet corn, canned | ^Corn, sweet, yellow, canned, whole kernel, drained solids$ | 82
+Corn on the cob, cooked | ^Corn, sweet, white, cooked, boiled, drained, without salt$ | 100
+Mushrooms, white, raw | ^Mushrooms, white, raw$ | 70
+Mushrooms, white, cooked | ^Mushrooms, white, cooked, boiled, drained, without salt$ | 78
+Mushrooms, stir-fried | ^Mushrooms, white, stir-fried$ | 108
+Shiitake mushrooms, cooked | ^Mushrooms, shiitake, cooked, without salt$ | 145
+Portobello mushroom, grilled | ^Mushrooms, portabella, grilled$ | 121
+Asparagus, raw | ^Asparagus, raw$ | 90
+Asparagus, cooked | ^Asparagus, cooked, boiled, drained$ | 90
+Celery, raw | ^Celery, raw$ | 40
+Leek, cooked | ^Leeks, \(bulb and lower leaf-portion\), cooked, boiled, drained, without salt$ | 104
+Artichoke, cooked | ^Artichokes, \(globe or french\), cooked, boiled, drained, without salt$ | 120
+Avocado | ^Avocados, raw, all commercial varieties$ | 100
+Coriander leaves (cilantro) | ^Coriander \(cilantro\) leaves, raw$ | 4
+Mint leaves | ^Spearmint, fresh$ | 2
+Basil, fresh | ^Basil, fresh$ | 2
+Parsley, fresh | ^Parsley, fresh$ | 4
+Moringa (drumstick) leaves, raw | ^Drumstick leaves, raw$ | 20
+Drumstick (moringa) pods, raw | ^Drumstick pods, raw$ | 100
+Lotus root, cooked | ^Lotus root, cooked, boiled, drained, without salt$ | 120
+Bamboo shoots, cooked | ^Bamboo shoots, cooked, boiled, drained, without salt$ | 120
+Water chestnuts, canned | ^Waterchestnuts, chinese, canned, solids and liquids$ | 70
+Sauerkraut | ^Sauerkraut, canned, solids and liquids$ | 70
+Kimchi | ^Cabbage, kimchi$ | 75
+Pickles, cucumber (dill) | ^Pickles, cucumber, dill or kosher dill$ | 35
+Sweet pickle relish | ^Pickle relish, sweet$ | 15
+Olives, black | ^Olives, ripe, canned \(small-extra large\)$ | 15
+Olives, green | ^Olives, pickled, canned or bottled, green$ | 15
+Seaweed (nori), dried | ^Seaweed, laver, raw$ | 3
+Mixed vegetables, frozen, cooked | ^Vegetables, mixed, frozen, cooked, boiled, drained, without salt$ | 90
+Mixed vegetables, canned | ^Vegetables, mixed, canned, drained solids$ | 90
+Moong sprouts, stir-fried | ^Mung beans, mature seeds, sprouted, cooked, stir-fried$ | 124
+Snow peas, raw | ^Peas, edible-podded, raw$ | 63
+Fennel bulb, raw | ^Fennel, bulb, raw$ | 87
+Collard greens, cooked | ^Collards, cooked, boiled, drained, without salt$ | 190
+Swiss chard, cooked | ^Chard, swiss, cooked, boiled, drained, without salt$ | 175
+Amaranth leaves (chaulai), cooked | ^Amaranth leaves, cooked, boiled, drained, without salt$ | 132
+Watercress, raw | ^Watercress, raw$ | 34
+Plantain, cooked | ^Plantains, green, boiled$ | 150
+Raw banana (green plantain), raw | ^Plantains, green, raw$ | 150
+## Fruit
+Apple, with skin | ^Apples, raw, with skin$ | 182
+Apple, peeled | ^Apples, raw, without skin$ | 160
+Banana | ^Bananas, raw$ | 118
+Orange | ^Oranges, raw, all commercial varieties$ | 131
+Mandarin (santra) | ^Tangerines, \(mandarin oranges\), raw$ | 88
+Mango | ^Mangos, raw$ | 165
+Papaya | ^Papayas, raw$ | 145
+Pineapple | ^Pineapple, raw, all varieties$ | 165
+Grapes, red or green | ^Grapes, red or green \(European type, such as Thompson seedless\), raw$ | 92
+Watermelon | ^Watermelon, raw$ | 152
+Muskmelon (cantaloupe) | ^Melons, cantaloupe, raw$ | 160
+Honeydew melon | ^Melons, honeydew, raw$ | 170
+Pomegranate (anar) | ^Pomegranates, raw$ | 87
+Guava (amrood) | ^Guavas, common, raw$ | 55
+Pear | ^Pears, raw$ | 178
+Peach | ^Peaches, yellow, raw$ | 150
+Plum | ^Plums, raw$ | 66
+Apricot | ^Apricots, raw$ | 35
+Cherries, sweet | ^Cherries, sweet, raw$ | 138
+Strawberries | ^Strawberries, raw$ | 152
+Blueberries | ^Blueberries, raw$ | 148
+Raspberries | ^Raspberries, raw$ | 123
+Blackberries | ^Blackberries, raw$ | 144
+Kiwi | ^Kiwifruit, green, raw$ | 69
+Lychee | ^Litchis, raw$ | 95
+Sapota (chikoo) | ^Sapodilla, raw$ | 170
+Custard apple (sitaphal) | ^Sugar-apples, \(sweetsop\), raw$ | 155
+Jackfruit, ripe | ^Jackfruit, raw$ | 165
+Grapefruit | ^Grapefruit, raw, pink and red, all areas$ | 123
+Lemon juice | ^Lemon juice, raw$ | 15
+Lime juice | ^Lime juice, raw$ | 15
+Fig, fresh | ^Figs, raw$ | 50
+Dates (khajoor), Medjool | ^Dates, medjool$ | 24
+Dates, deglet noor | ^Dates, deglet noor$ | 7
+Raisins (kishmish) | ^Raisins, dark, seedless$ | 15
+Dried apricots | ^Apricots, dried, sulfured, uncooked$ | 35
+Dried figs (anjeer) | ^Figs, dried, uncooked$ | 20
+Prunes | ^Plums, dried \(prunes\), uncooked$ | 40
+Dried cranberries | ^Cranberries, dried, sweetened$ | 28
+Dried mango | ^Mango, dried, sweetened$ | 40
+Coconut, fresh | ^Nuts, coconut meat, raw$ | 45
+Coconut, desiccated | ^Nuts, coconut meat, dried \(desiccated\), not sweetened$ | 15
+Coconut milk, canned | ^Nuts, coconut milk, canned \(liquid expressed from grated meat and water\)$ | 60
+Coconut water | ^Nuts, coconut water \(liquid from coconuts\)$ | 240
+Fruit cocktail, canned in juice | ^Fruit cocktail, \(peach and pineapple and pear and grape and cherry\), canned, juice pack, solids and liquids$ | 120
+Applesauce, unsweetened | ^Applesauce, canned, unsweetened, without added ascorbic acid$ | 120
+Orange juice | ^Orange juice, raw$ | 248
+Orange juice, from concentrate | ^Orange juice, frozen concentrate, unsweetened, diluted with 3 volume water$ | 248
+Apple juice | ^Apple juice, canned or bottled, unsweetened, without added ascorbic acid$ | 248
+Grape juice | ^Grape juice, canned or bottled, unsweetened, without added ascorbic acid$ | 253
+Pineapple juice | ^Pineapple juice, canned or bottled, unsweetened, without added ascorbic acid$ | 250
+Mango nectar | ^Mango nectar, canned$ | 250
+Tomato juice | ^Tomato juice, canned, without salt added$ | 243
+Cranberry juice cocktail | ^Cranberry juice cocktail, bottled$ | 253
+Passion fruit | ^Passion-fruit, \(granadilla\), purple, raw$ | 18
+Persimmon | ^Persimmons, japanese, raw$ | 168
+Star fruit (carambola) | ^Carambola, \(starfruit\), raw$ | 91
+Mulberries | ^Mulberries, raw$ | 140
+Tamarind (imli) pulp | ^Tamarinds, raw$ | 15
+Gooseberries | ^Gooseberries, raw$ | 75
+Cranberries, raw | ^Cranberries, raw$ | 55
+Nectarine | ^Nectarines, raw$ | 142
+## Nuts and seeds
+Almonds, dry-roasted | ^Nuts, almonds, dry roasted, without salt added$ | 28
+Almond butter | ^Nuts, almond butter, plain, without salt added$ | 16
+Almond milk, unsweetened | ^Beverages, almond milk, unsweetened, shelf stable$ | 240
+Cashews (kaju), raw | ^Nuts, cashew nuts, raw$ | 28
+Cashews, dry-roasted | ^Nuts, cashew nuts, dry roasted, without salt added$ | 28
+Cashew butter | ^Nuts, cashew butter, plain, without salt added$ | 16
+Walnuts (akhrot) | ^Nuts, walnuts, english$ | 28
+Pistachios (pista) | ^Nuts, pistachio nuts, raw$ | 28
+Pistachios, dry-roasted | ^Nuts, pistachio nuts, dry roasted, without salt added$ | 28
+Peanuts, boiled | ^Peanuts, all types, cooked, boiled, with salt$ | 60
+Hazelnuts | ^Nuts, hazelnuts or filberts$ | 28
+Macadamia nuts | ^Nuts, macadamia nuts, raw$ | 28
+Pecans | ^Nuts, pecans$ | 28
+Brazil nuts | ^Nuts, brazilnuts, dried, unblanched$ | 28
+Pine nuts (chilgoza) | ^Nuts, pine nuts, dried$ | 15
+Mixed nuts, dry-roasted | ^Nuts, mixed nuts, dry roasted, with peanuts, without salt added$ | 28
+Chestnuts, roasted | ^Nuts, chestnuts, european, roasted$ | 50
+Lotus seeds (makhana), dried | ^Seeds, lotus seeds, dried$ | 30
+Chia seeds | ^Seeds, chia seeds, dried$ | 12
+Flaxseeds (alsi) | ^Seeds, flaxseed$ | 10
+Sunflower seeds, kernels | ^Seeds, sunflower seed kernels, dried$ | 28
+Sunflower seeds, roasted | ^Seeds, sunflower seed kernels, dry roasted, without salt$ | 28
+Pumpkin seeds | ^Seeds, pumpkin and squash seed kernels, dried$ | 28
+Pumpkin seeds, roasted | ^Seeds, pumpkin and squash seed kernels, roasted, without salt$ | 28
+Sesame seeds (til) | ^Seeds, sesame seeds, whole, dried$ | 9
+Tahini (sesame paste) | ^Seeds, sesame butter, tahini, from roasted and toasted kernels \(most common type\)$ | 15
+Hemp seeds | ^Seeds, hemp seed, hulled$ | 30
+Watermelon seeds (magaz) | ^Seeds, watermelon seed kernels, dried$ | 10
+Chocolate hazelnut spread | ^Chocolate-flavored hazelnut spread$ | 37
+Trail mix | ^Snacks, trail mix, regular$ | 40
+## Fats and oils
+Ghee (clarified butter) | ^Butter oil, anhydrous$ | 5
+Vegetable oil | ^Oil, vegetable, soybean, refined$ | 5
+Olive oil | ^Oil, olive, salad or cooking$ | 5
+Mustard oil | ^Oil, mustard$ | 5
+Coconut oil | ^Oil, coconut$ | 5
+Sunflower oil | ^Oil, sunflower, linoleic \(less than 60%\)$ | 5
+Groundnut (peanut) oil | ^Oil, peanut, salad or cooking$ | 5
+Rice bran oil | ^Oil, rice bran$ | 5
+Canola oil | ^Oil, canola$ | 5
+Sesame oil | ^Oil, sesame, salad or cooking$ | 5
+Corn oil | ^Oil, corn, industrial and retail, all purpose salad or cooking$ | 5
+Avocado oil | ^Oil, avocado$ | 5
+Margarine | ^Margarine, regular, 80% fat, composite, stick, with salt$ | 5
+Vegetable shortening (vanaspati) | ^Shortening, vegetable, household, composite$ | 5
+Lard | ^Lard$ | 5
+Mayonnaise | ^Salad dressing, mayonnaise, regular$ | 15
+Mayonnaise, light | ^Salad dressing, mayonnaise, light$ | 15
+## Sugars, sweets and condiments
+Sugar, white | ^Sugars, granulated$ | 4
+Brown sugar | ^Sugars, brown$ | 4
+Powdered sugar | ^Sugars, powdered$ | 8
+Honey | ^Honey$ | 21
+Maple syrup | ^Syrups, maple$ | 20
+Corn syrup / golden syrup | ^Syrups, corn, light$ | 20
+Jam / jelly | ^Jams and preserves$ | 20
+Molasses | ^Molasses$ | 20
+Chocolate, dark (70–85%) | ^Chocolate, dark, 70-85% cacao solids$ | 20
+Chocolate, milk | ^Candies, milk chocolate$ | 20
+Chocolate, semisweet chips | ^Candies, semisweet chocolate$ | 15
+Cocoa powder, unsweetened | ^Cocoa, dry powder, unsweetened$ | 5
+Chocolate syrup | ^Syrups, chocolate, fudge-type$ | 20
+Gummy candies | ^Candies, gumdrops, starch jelly pieces$ | 30
+Hard candy | ^Candies, hard$ | 5
+Marshmallows | ^Candies, marshmallows$ | 7
+Tomato ketchup | ^Catsup$ | 15
+Mustard, yellow | ^Mustard, prepared, yellow$ | 5
+Soy sauce | ^Soy sauce made from soy and wheat \(shoyu\)$ | 16
+Soy sauce, low sodium | ^Soy sauce made from soy and wheat \(shoyu\), low sodium$ | 16
+Vinegar | ^Vinegar, distilled$ | 15
+Apple cider vinegar | ^Vinegar, cider$ | 15
+Hot sauce | ^Sauce, ready-to-serve, pepper or hot$ | 5
+Barbecue sauce | ^Sauce, barbecue$ | 17
+Salsa | ^Sauce, salsa, ready-to-serve$ | 36
+Pasta sauce (marinara) | ^Sauce, pasta, spaghetti/marinara, ready-to-serve$ | 125
+Pesto | ^Sauce, pesto, ready-to-serve, refrigerated$ | 16
+Alfredo sauce | ^Sauce, alfredo mix, dry$ | 10
+Teriyaki sauce | ^Sauce, teriyaki, ready-to-serve$ | 18
+Hoisin sauce | ^Sauce, hoisin, ready-to-serve$ | 16
+Fish sauce | ^Sauce, fish, ready-to-serve$ | 6
+Oyster sauce | ^Sauce, oyster, ready-to-serve$ | 18
+Sweet chilli sauce | ^Sauce, sweet and sour, ready-to-serve$ | 18
+Ranch dressing | ^Salad dressing, ranch dressing, regular$ | 30
+Caesar dressing | ^Salad dressing, caesar dressing, regular$ | 30
+Italian dressing | ^Salad dressing, italian dressing, commercial, regular$ | 30
+Vinaigrette (oil and vinegar) | ^Salad dressing, home recipe, vinegar and oil$ | 16
+Thousand Island dressing | ^Salad dressing, thousand island, commercial, regular$ | 30
+Chicken stock | ^Soup, stock, chicken, home-prepared$ | 240
+Vegetable stock | ^Soup, vegetable broth, ready to serve$ | 240
+Coconut cream | ^Nuts, coconut cream, raw \(liquid expressed from grated meat\)$ | 30
+Salt | ^Salt, table$ | 1
+## Spices
+Turmeric (haldi), ground | ^Spices, turmeric, ground$ | 2
+Cumin seeds (jeera) | ^Spices, cumin seed$ | 2
+Coriander seeds (dhaniya) | ^Spices, coriander seed$ | 2
+Red chilli powder | ^Spices, chili powder$ | 2
+Curry powder | ^Spices, curry powder$ | 2
+Black pepper | ^Spices, pepper, black$ | 1
+Cinnamon (dalchini) | ^Spices, cinnamon, ground$ | 2
+Cardamom (elaichi) | ^Spices, cardamom$ | 2
+Cloves (laung) | ^Spices, cloves, ground$ | 1
+Fenugreek seeds (methi dana) | ^Spices, fenugreek seed$ | 3
+Fennel seeds (saunf) | ^Spices, fennel seed$ | 3
+Mustard seeds (rai) | ^Spices, mustard seed, ground$ | 3
+Ginger, ground (sonth) | ^Spices, ginger, ground$ | 2
+Garlic powder | ^Spices, garlic powder$ | 3
+Paprika | ^Spices, paprika$ | 2
+Nutmeg (jaiphal) | ^Spices, nutmeg, ground$ | 1
+Bay leaf (tej patta) | ^Spices, bay leaf$ | 1
+Oregano, dried | ^Spices, oregano, dried$ | 1
+Thyme, dried | ^Spices, thyme, dried$ | 1
+Saffron (kesar) | ^Spices, saffron$ | 0.2
+Onion powder | ^Spices, onion powder$ | 2
+Baking powder | ^Leavening agents, baking powder, double-acting, sodium aluminum sulfate$ | 4
+Yeast, dry | ^Leavening agents, yeast, baker's, active dry$ | 7
+## Drinks
+Coffee, brewed (black) | ^Beverages, coffee, brewed, prepared with tap water$ | 240
+Espresso | ^Beverages, coffee, brewed, espresso, restaurant-prepared$ | 30
+Instant coffee, powder | ^Beverages, coffee, instant, regular, powder$ | 2
+Tea, brewed (black, no milk) | ^Beverages, tea, black, brewed, prepared with tap water$ | 240
+Green tea, brewed | ^Beverages, tea, green, brewed, regular$ | 240
+Cola | ^Beverages, carbonated, cola, regular$ | 330
+Lemon-lime soda | ^Beverages, carbonated, lemon-lime soda, no caffeine$ | 330
+Ginger ale | ^Beverages, carbonated, ginger ale$ | 330
+Tonic water | ^Beverages, carbonated, tonic water$ | 200
+Beer, regular | ^Alcoholic beverage, beer, regular, all$ | 355
+Beer, light | ^Alcoholic beverage, beer, light$ | 355
+Wine, red | ^Alcoholic beverage, wine, table, red$ | 150
+Wine, white | ^Alcoholic beverage, wine, table, white$ | 150
+Spirits (whisky, vodka, rum, 40%) | ^Alcoholic beverage, distilled, all \(gin, rum, vodka, whiskey\) 80 proof$ | 30
+Hot cocoa (homemade, with milk) | ^Milk, chocolate beverage, hot cocoa, homemade$ | 250
+Chocolate malted drink powder | ^Beverages, malted drink mix, chocolate, powder$ | 20
+Lemonade | ^Lemonade, frozen concentrate, white, prepared with water$ | 248
+Rice milk | ^Beverages, rice milk, unsweetened$ | 240
+## Snacks
+Potato chips, plain salted | ^Snacks, potato chips, plain, salted$ | 28
+Tortilla chips, plain | ^Snacks, tortilla chips, plain, white corn, salted$ | 28
+Pretzels, hard | ^Snacks, pretzels, hard, plain, salted$ | 28
+Corn chips | ^Snacks, corn-based, extruded, chips, plain$ | 28
+Granola bar, plain | ^Snacks, granola bars, hard, plain$ | 28
+Pita chips | ^Snacks, pita chips, salted$ | 28
+Banana chips | ^Snacks, banana chips$ | 28
+Plantain chips | ^Snacks, plantain chips, salted$ | 28
+Soy crisps | ^Snacks, soy chips or crisps, salted$ | 28
+Pork rinds | ^Snacks, pork skins, plain$ | 14
+Fruit leather | ^Snacks, fruit leather, pieces$ | 21

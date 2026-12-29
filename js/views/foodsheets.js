@@ -4,10 +4,11 @@
 import { h, icon, toast, sheet } from '../ui.js';
 import * as store from '../store.js';
 import {
-  readQuickAdd, SERVINGS, FOOD_LIMITS, normalizeLine, scaleLine, lineFromIngredient, ingredientFromLine, sumLines, searchFood,
+  readQuickAdd, SERVINGS, FOOD_LIMITS, normalizeLine, scaleLine, lineFromIngredient, ingredientFromLine, sumLines,
   readNum, kcalFromMacros, newId, normalizeIngredient, normalizeMeal, mealTotals, SECTIONS, SECTION_LABELS, isWeightUnit, baseQty,
-  qtyStep, qtyPresets, qtyText, perText,
+  qtyStep, qtyChoices, qtyText, perText, isPortionFood,
 } from '../food.js';
+import { searchAll, PACK_SHORT, DISH_PACKS } from '../foodpacks.js';
 import { int, one, po } from './food.js';
 import { todayISO, isValidISODate } from '../dates.js';
 
@@ -115,15 +116,20 @@ function ingredientPicker() {
   return sheet({
     title: 'Add ingredient',
     build: (close) => {
-      const q = h('input', { type: 'search', id: 'ip-search', class: 'food-text', placeholder: 'Search your foods', 'aria-label': 'Search your foods', autocomplete: 'off' });
+      const q = h('input', { type: 'search', id: 'ip-search', class: 'food-text', placeholder: 'Search foods', 'aria-label': 'Search foods', autocomplete: 'off' });
       const list = h('ul', { class: 'food-list', id: 'ip-list' });
+      let cat = store.catalogNow();
+      // 1.24: your foods first, then the food packs (a line is a snapshot: using a pack food here copies nothing).
       const draw = () => {
-        const found = searchFood([], store.pickableFoods(), q.value).ingredients;
-        list.replaceChildren(...found.slice(0, 80).map((i) => h('li', {}, h('button', {
+        const found = q.value.trim()
+          ? searchAll(q.value, { foods: store.pickableFoods(), cat, packsOff: store.packsOff(), skip: store.copiedIds() }).map((x) => x.item)
+          : store.pickableFoods();
+        list.replaceChildren(...found.slice(0, 50).map((i) => h('li', {}, h('button', {
           type: 'button', class: 'menu-item', dataset: { ingredient: i.id }, onclick: () => close(lineFromIngredient(i, baseQty(i))),
-        }, h('span', { class: 'row-text' }, h('strong', {}, i.name), h('small', { class: 'num' }, perUnitText(i)))))));
-        if (!found.length) list.append(h('li', { class: 'muted' }, 'No match. Add it as a new ingredient.'));
+        }, h('span', { class: 'row-text' }, h('strong', {}, i.name, i.pack && !store.isMine(i.id) ? h('span', { class: 'pick-pack' }, PACK_SHORT[i.pack]) : null), h('small', { class: 'num' }, perUnitText(i)))))));
+        if (!found.length) list.append(h('li', { class: 'muted' }, q.value.trim() ? 'No match. Add it as a new ingredient.' : 'Type to search your foods and the food packs.'));
       };
+      if (!cat) store.loadPacks().then((c) => { cat = c; if (list.isConnected) draw(); }, () => {});
       q.addEventListener('input', draw);
       draw();
       return h('div', { class: 'stack' },
@@ -321,12 +327,13 @@ export function foodSheet({ food = null, copy = false } = {}) {
           if (sv === undefined) { err.hidden = false; err.textContent = `The usual amount is 1 to ${FOOD_LIMITS.qty}.`; flag(serving.input, true); return; }
           const per1 = (v) => (v == null ? null : Math.round((v / div) * 1000) / 1000);
           const keep = food && !copy ? { uses: food.uses, lastUsed: food.lastUsed, lastQty: weight(u) === weight(food.unit) ? food.lastQty : undefined, auto: food.auto } : {};
-          const out = normalizeIngredient({ ...keep, id: food && !copy ? food.id : newId('i'), name: name.input.value, unit: u, kcal: per1(vals.kcal), protein: per1(vals.protein), carbs: per1(vals.carbs), fat: per1(vals.fat), serving: sv, createdAt: food?.createdAt || Date.now() });
+          const out = normalizeIngredient({ ...keep, pack: food && !copy ? food.pack : undefined, id: food && !copy ? food.id : newId('i'), name: name.input.value, unit: u, kcal: per1(vals.kcal), protein: per1(vals.protein), carbs: per1(vals.carbs), fat: per1(vals.fat), serving: sv, createdAt: food?.createdAt || Date.now() });
           if (!out) { err.hidden = false; err.textContent = 'Give the food a name.'; flag(name.input, true); name.input.focus(); return; }
           close(out);
         },
       },
-      food?.starter && !copy ? h('p', { class: 'fine food-approx', id: 'is-approx' }, icon('info'), ' A starter food: approximate, edit to match yours.') : null,
+      (food?.starter || DISH_PACKS.has(food?.pack)) && !copy ? h('p', { class: 'fine food-approx', id: 'is-approx' }, icon('info'), food.starter ? ' A starter food: approximate, edit to match yours.' : ' A pack dish: approximate, edit to match yours.') : null,
+      food?.pack && !copy && !store.isMine(food.id) ? h('p', { class: 'fine', id: 'is-copy' }, 'Saving puts your version in your foods; the pack stays as it is.') : null,
       h('div', { class: 'food-grid' }, name.wrap, unit.wrap), per,
       h('div', { class: 'food-grid' }, proteinOnly ? null : f.kcal.wrap, f.protein.wrap, f.carbs.wrap, f.fat.wrap, serving.wrap),
       err,
@@ -353,9 +360,9 @@ export function qtyControl(food, initial, onChange = () => {}) {
     id, class: 'food-num food-qty-num', type: 'text', inputmode: 'decimal', autocomplete: 'off', enterkeyhint: 'done', value: shown(initial),
     oninput: () => { const n = readNum(input.value, max, 0.01, 2); flag(input, n === undefined || n === null); if (n) { value = n; paint(); onChange(n); } },
   });
-  const presets = qtyPresets(food).map((n) => h('button', {
+  const presets = qtyChoices(food).map(({ qty: n, label: text }) => h('button', {
     type: 'button', class: 'seg-btn', dataset: { qty: String(n) }, onclick: () => set(n),
-  }, weight ? `${one.format(n)}` : { 0.5: '½', 1: '1', 1.5: '1½', 2: '2' }[n / baseQty(food)] ?? one.format(n)));
+  }, text));
   const bump = (d) => set(Math.max(step, Math.min(max, Math.round((value + d) / step) * step)));
   function set(n) { value = Math.round(n * 100) / 100; input.value = shown(value); flag(input, false); paint(); onChange(value); }
   function paint() { presets.forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.qty) === value))); }
@@ -366,7 +373,7 @@ export function qtyControl(food, initial, onChange = () => {}) {
       h('button', { type: 'button', class: 'icon-btn food-step', 'aria-label': `Less, by ${one.format(step)}`, onclick: () => bump(-step), dataset: { step: 'minus' } }, icon('minus')),
       input,
       h('button', { type: 'button', class: 'icon-btn food-step', 'aria-label': `More, by ${one.format(step)}`, onclick: () => bump(step), dataset: { step: 'plus' } }, icon('plus'))),
-    h('div', { class: 'seg food-presets', role: 'group', 'aria-label': weight ? 'Usual amounts' : 'Half, one, one and a half or two' }, presets));
+    h('div', { class: 'seg food-presets', role: 'group', 'aria-label': weight ? 'Usual amounts' : isPortionFood(food) ? 'Small, regular or large' : 'Half, one, one and a half or two' }, presets));
   return { wrap, value: () => { const n = readNum(input.value, max, 0.01, 2); return n || null; }, set, input };
 }
 

@@ -3464,7 +3464,7 @@ check(externalRequests.length === 0, `no network calls outside the app${external
   await go('#/settings/food');
   await click('#fs-on');
   await sleep(300);
-  check((await store('m.state.settings.food.enabled')) === true && (await exists('#fs-starters')) && !(await exists('#fs-reset-starters')), 'switched on: Starter foods card; nothing to reset yet (so no Reset button)');
+  check((await store('m.state.settings.food.enabled')) === true && (await exists('#fs-packs')) && !(await exists('#fs-reset-packs')), 'switched on: Food packs card; nothing to reset yet (so no Reset button)');
   await go(`#/day/${TODAY}`);
   check((await text('#food-day-sum')) === 'Log your first meal' && !(await exists('#food-day-chips')) && (await exists('#food-day-add')), 'Day card, nothing logged: “Log your first meal” and a + (no chips yet)');
   await openFood();
@@ -3482,8 +3482,8 @@ check(externalRequests.length === 0, `no network calls outside the app${external
   await tap('#food-day-add', 500);
   check(await ev(`document.querySelector('dialog[open].food-picker') !== null && document.activeElement?.id === 'pick-search'`), 'the Day card + opens the picker, search box focused');
   check((await ev(`document.querySelector('#pick-sec [aria-pressed=true]').dataset.section`)) === 'breakfast', 'section preselected from the time of day (09:00 → Breakfast)');
-  check((await ev(`document.querySelector('.pick-tabs [aria-pressed=true]').dataset.tab`)) === 'foods' && (await ev(`document.querySelectorAll('#pick-foods .pick-row').length`)) >= 40, 'a fresh install: the Foods tab, with the starter foods already there');
-  check(/approximate, edit to match yours/.test(await text('#pick-body')), 'starter foods are labelled approximate');
+  check((await ev(`document.querySelector('.pick-tabs [aria-pressed=true]').dataset.tab`)) === 'foods' && (await ev(`document.querySelectorAll('#pick-foods .pick-row').length`)) >= 40, 'a fresh install: the Foods tab, with the starter foods already there (1.24: first in the food packs)');
+  check(/approximate, edit to match yours/.test(await text('#pick-body')), 'starter foods (1.24: and pack dishes) are labelled approximate');
   check(!(await visible('#pick-bar')), 'nothing added yet: no running bar (and no Done/Undo to grey out)');
   // ---- adding 3 foods: one sheet, 3 taps, Done ----
   for (const id of ['s-egg', 's-roti', 's-paneer']) await tap(`[data-pick-add="f:${id}"]`, 350);
@@ -3517,17 +3517,18 @@ check(externalRequests.length === 0, `no network calls outside the app${external
   check(taps === 2 && afterMeal.length === 4 && afterMeal.at(-1).mealId === savedMeal.id, `a saved meal logged from the Day card in ${taps} taps`);
   await closeSheet();
 
-  // ---- a brand-new food: name, kcal, protein; then it's in Foods ----
+  // ---- a brand-new food: name, kcal, protein; then it's in Foods (1.24: a name no food pack has) ----
+  const NEW_FOOD = 'nani paneer pakoda';
   await openFood();
   await click('.food-sec-empty[data-section="dinner"]'); await sleep(500);
   check((await ev(`document.querySelector('#pick-sec [aria-pressed=true]').dataset.section`)) === 'dinner', 'a section’s + opens the picker with that section');
-  await typeInto('#pick-search', 'paneer tikka');
+  await typeInto('#pick-search', NEW_FOOD);
   await sleep(300);
-  check((await exists('#pick-none')) && (await exists('#pick-create')) && /Create “paneer tikka”/.test(await text('#pick-create')), 'nothing found: “Create ‘paneer tikka’” with calories and protein');
+  check((await exists('#pick-none')) && (await exists('#pick-create')) && (await text('#pick-create')).includes(`Create “${NEW_FOOD}”`), `nothing found: “Create ‘${NEW_FOOD}’” with calories and protein`);
   await setValue('#pick-new-kcal', '320');
   await setValue('#pick-new-protein', '22');
   await click('#pick-new-add'); await sleep(500);
-  const tikka = (await store('m.foods()')).find((f) => f.name === 'paneer tikka');
+  const tikka = (await store('m.foods()')).find((f) => f.name === NEW_FOOD);
   check(tikka && tikka.auto === true && tikka.kcal === 320 && tikka.protein === 22 && (await entries()).at(-1).section === 'dinner', 'Save and add: logged to Dinner and saved to Foods (auto-saved)');
   check(await exists(`[data-pick="f:${tikka.id}"]`), '…and it is right there in Foods next time');
   await closeSheet();
@@ -3552,7 +3553,7 @@ check(externalRequests.length === 0, `no network calls outside the app${external
   // ---- carbs and fat: amber and teal, each with its label and number, 3:1 or better on the card ----
   await ev(`import('./js/store.js').then(async (m) => { await m.quickLog(${J(TODAY)}, { name: 'Toast', kcal: 150, protein: 5, carbs: 24, fat: 4, servings: 1 }, 'breakfast'); return true; })`);
   await openFood();
-  check(J(await ev(`[...document.querySelectorAll('#food-macros .food-macro')].map(m => m.textContent)`)) === J(['Carbs 24 g', 'Fat 4 g']), `carbs and fat: labels and values (${J(await ev(`[...document.querySelectorAll('#food-macros .food-macro')].map(m => m.textContent)`))})`);
+  check(J(await ev(`[...document.querySelectorAll('#food-macros .food-macro')].map(m => m.textContent)`)) === J(['Carbs 63.6 g', 'Fat 62.2 g']), `carbs and fat: labels and values (1.24: the starter foods have them too) (${J(await ev(`[...document.querySelectorAll('#food-macros .food-macro')].map(m => m.textContent)`))})`);
   check(await ev(`(()=>{ const lum = (c) => { const v = c.match(/\\d+/g).slice(0, 3).map((n) => { n /= 255; return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4; }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
     const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
     const card = getComputedStyle(document.querySelector('#food-band')).backgroundColor; const page = getComputedStyle(document.body).backgroundColor;
@@ -3660,9 +3661,9 @@ check(externalRequests.length === 0, `no network calls outside the app${external
   await click('[data-section-add="breakfast"]'); await sleep(500);
   await click('[data-tab="foods"]'); await sleep(200);
   await click('[data-pick-open="f:s-dal"]'); await sleep(400);
-  check(/1 katori = 150 kcal, 8 g protein · approximate/.test(await text('#pick-detail')) && (await ev(`document.querySelector('#pick-detail .food-qty-num').value`)) === '1', 'a starter food’s detail: its numbers, “approximate”, a half-step amount');
+  check(/1 katori = 150 kcal, 8 g protein, 20 g carbs, 4.5 g fat · approximate/.test(await text('#pick-detail')) && (await ev(`document.querySelector('#pick-detail .food-qty-num').value`)) === '1', 'a starter food’s detail: its numbers, “approximate”, a half-step amount');
   await click('#pick-detail [data-step="plus"]'); await sleep(150);
-  check((await ev(`document.querySelector('#pick-detail .food-qty-num').value`)) === '1.5' && /225 kcal/.test(await text('#pick-total')), 'the stepper moves in halves (1.5 katori, 225 kcal)');
+  check((await ev(`document.querySelector('#pick-detail .food-qty-num').value`)) === '1.5' && /225\skcal/.test(await text('#pick-total')), 'the stepper moves in halves (1.5 katori, 225 kcal)');
   await click('#pick-edit-food'); await sleep(400);
   check(await exists('#is-approx'), 'editing a starter food says it is approximate');
   await setValue('#is-kcal', '180'); await click('#is-submit'); await sleep(500);
@@ -3671,12 +3672,12 @@ check(externalRequests.length === 0, `no network calls outside the app${external
   check(!(await exists('[data-pick="f:s-dal"]')) && (await store('m.findFood("s-dal").hidden')) === true, 'Hide: gone from Foods');
   await closeSheet();
   await go('#/settings/food');
-  check(/1 hidden/.test(await text('#fs-sf-state')) && (await exists('#fs-reset-starters')), `Settings: “${await text('#fs-sf-state')}” and Reset starter foods`);
-  await click('#fs-reset-starters'); await sleep(400);
+  check(/1 hidden/.test(await text('#fs-sf-state')) && (await exists('#fs-reset-packs')), `Settings: “${await text('#fs-sf-state')}” and Reset pack foods`);
+  await click('#fs-reset-packs'); await sleep(400);
   await clickText('dialog[open] button', 'Reset'); await sleep(500);
   const dal = await store('m.findFood("s-dal")');
   check(dal.kcal === 150 && !dal.hidden, 'Reset: back to 150 kcal and shown again');
-  check((await store('m.foods()')).some((f) => f.name === 'paneer tikka'), 'your own foods stay');
+  check((await store('m.foods()')).some((f) => f.name === NEW_FOOD), 'your own foods stay');
 
   // ---- the Day card: rings with numbers, “g protein to go”, + ----
   await go(`#/day/${TODAY}`);
@@ -3805,6 +3806,189 @@ check(externalRequests.length === 0, `no network calls outside the app${external
   await sleep(300);
   await go(`#/day/${TODAY}`);
   check(!(await exists('#food-day-card')) && (await store(`m.entriesOn(${J(TODAY)}).length`)) > 0, 'switched off: the card goes, the data stays');
+}
+
+// ---------------- 1.24: food packs (Indian, American and global, Basic ingredients): search, ranking, portions, copy on use, toggles, offline ----------------
+{
+  await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+  const small44 = (root) => ev(`[...document.querySelectorAll(${J(`${root} button, ${root} a[href], ${root} input, ${root} summary, ${root} select`)})].filter(b => b.offsetParent && getComputedStyle(b).visibility !== 'hidden' && b.getBoundingClientRect().height < 44 && !b.closest('.sr-only')).map(b => b.id || b.getAttribute('aria-label') || b.textContent.trim().slice(0, 30))`);
+  const noScroll = () => ev('document.documentElement.scrollWidth <= innerWidth');
+  const sheetFits = () => ev(`(()=>{ const d = document.querySelector('dialog[open]'); return !!d && d.scrollWidth <= d.clientWidth + 1 && d.getBoundingClientRect().right <= innerWidth + 1 && [...d.querySelectorAll('*')].every(e => { const r = e.getBoundingClientRect(); return !r.width || r.right <= innerWidth + 1; }); })()`);
+  const closeSheet = async () => { await ev(`document.querySelector('dialog[open]')?.close(); true`); await sleep(300); };
+  const entries = () => store(`m.entriesOn(${J(TODAY)})`);
+  const quiet = () => ev(`import('./js/ui.js').then(u => { u.clearToasts(); return true; })`);
+  const openPicker = async () => { await go('#/'); await go(`#/food/${TODAY}`); await sleep(300); await click('[data-section-add="lunch"]'); await sleep(500); await ev(`import('./js/store.js').then(m => m.loadPacks()).then(() => true)`); };
+  const search = async (q) => { await setValue('#pick-search', q); await sleep(150); };
+  const rows = (sel = '#pick-body') => ev(`[...document.querySelectorAll(${J(`${sel} .pick-row`)})].map(r => ({ key: r.dataset.pick, name: r.querySelector('.pick-title').textContent, pack: r.querySelector('.pick-pack')?.textContent ?? null, sub: r.querySelector('.pick-sub').textContent.replace(/\u00a0/g, ' '), nbsp: r.querySelector('.pick-sub').textContent.includes('\u00a0'), list: r.closest('ul').id }))`);
+  // Switched on again (the 1.23 checks end with it off), calories shown.
+  await ev(`import('./js/store.js').then(async (m) => { await m.saveFoodSettings({ enabled: true, proteinOnly: false }); return true; })`);
+
+  // ---- Settings: three packs, all on, their sizes, the USDA credit; About credits it too ----
+  await go('#/settings/food'); await sleep(600);
+  const packSw = await ev(`['indian', 'global', 'basic'].map(p => { const i = document.querySelector('#fs-pack-' + p); return i ? [i.checked, i.closest('.field-row').textContent] : null; })`);
+  check(packSw.every((x) => x && x[0] === true), `Settings → Food log → Food packs: Indian, American and global, Basic ingredients, all on (${J(packSw.map((x) => x?.[1].slice(0, 40)))})`);
+  check(/Indian[\s\S]*\d{3} foods/.test(packSw[0][1]) && /\d{3} foods/.test(packSw[2][1]), 'each pack says how many foods it has');
+  check(/USDA FoodData Central \(SR Legacy, April 2018\), public domain \(CC0 1\.0\)/.test(await text('#fs-packs')), 'the USDA credit in Settings → Food log');
+  check((await small44('#fs-packs')).length === 0, 'Food packs card: controls ≥ 44 px');
+  await go('#/settings'); await sleep(300);
+  check(/USDA FoodData Central.*public domain \(CC0 1\.0\)/.test(await text('#about-usda')), 'Settings → About: the USDA credit');
+
+  // ---- search: synonyms, accents, every row with kcal, P, C, F; pack labels on pack rows only ----
+  await openPicker();
+  await search('chapati');
+  let r = await rows();
+  check(r.some((x) => x.key === 'f:s-roti' || x.name === 'Roti'), `“chapati” finds Roti (${r.slice(0, 3).map((x) => x.name).join(', ')})`);
+  check(r.length > 0 && r.every((x) => /kcal · P (–|[\d.]+ g) · C (–|[\d.]+ g) · F (–|[\d.]+ g)$/.test(x.sub) && x.nbsp), `every row shows kcal, P, C and F, each number kept with its unit (“${r[0]?.sub}”)`);
+  check(r.filter((x) => x.list === 'pick-pack').every((x) => ['Indian', 'Global', 'Basic'].includes(x.pack)) && r.filter((x) => x.list === 'pick-mine').every((x) => x.pack === null), 'pack rows carry their pack’s name; your own rows do not');
+  for (const [q, want] of [['lady finger', /Okra|Bhindi/], ['baingan', /Eggplant|Baingan/], ['dahi', /Curd|yogurt|Raita/i], ['soy nuggets', /Soya chunks/], ['JALAPEÑO', /Jalapeño/], ['kidney beans', /Rajma|Kidney/]]) {
+    await search(q);
+    const found = await rows();
+    check(found.some((x) => want.test(x.name)), `“${q}” finds ${want} (${found.slice(0, 3).map((x) => x.name).join(', ')})`);
+  }
+  // Ranking: yours (including foods you logged from the packs) before the packs.
+  await search('paneer');
+  r = await rows();
+  const lists = r.map((x) => x.list);
+  check(lists.includes('pick-mine') && lists.includes('pick-pack') && lists.lastIndexOf('pick-mine') < lists.indexOf('pick-pack') && r.some((x) => x.key === 'f:s-paneer' && x.list === 'pick-mine'),
+    `“paneer”: your foods first (Paneer, logged earlier), then the packs (${r.slice(0, 4).map((x) => `${x.list}:${x.name}`).join(', ')})`);
+  check((await ev(`[...document.querySelectorAll('#pick-body h3.food-sub')].map(h => h.textContent).join('|')`)).startsWith('Yours|') , 'headed “Yours” then “Food packs”');
+  // 50 rows, then "Show more".
+  await search('a');
+  const n1 = await ev(`document.querySelectorAll('#pick-body .pick-row').length`);
+  check(n1 === 50 && (await exists('#pick-more')), `a broad search shows 50 rows and “Show more” (${n1})`);
+  const total = await ev(`import('./js/store.js').then(async (m) => { const p = await import('./js/foodpacks.js'); const f = await import('./js/food.js'); return p.searchAll('a', { meals: m.state.meals, foods: m.pickableFoods(), recent: f.recentItems(m.state.foodLog, ${J(TODAY)}, { meals: m.state.meals }), cat: m.catalogNow(), packsOff: m.packsOff(), skip: m.copiedIds() }).length; })`);
+  await click('#pick-more'); await sleep(200);
+  const n2 = await ev(`document.querySelectorAll('#pick-body .pick-row').length`);
+  check(total > 50 && n2 === Math.min(100, total) && (total > 100) === (await exists('#pick-more')), `Show more: up to 50 more (${n2} of ${total})`);
+
+  // ---- speed: the full catalog searched and drawn, with the CPU slowed 4× like a mid-range phone ----
+  await send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  const times = await ev(`(()=>{ const el = document.querySelector('#pick-search'); const out = [];
+    for (const q of ['p', 'pa', 'pan', 'chicken', 'lady finger', 'rice', 'x', 'masala dosa']) { const t = performance.now(); el.value = q; el.dispatchEvent(new Event('input', { bubbles: true })); out.push(Math.round((performance.now() - t) * 10) / 10); }
+    return out; })()`);
+  await send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  check(Math.max(...times) < 50, `search and draw under 50 ms a keystroke at 4× slower CPU (${times.join(', ')} ms)`);
+
+  // ---- a dish in portions: Small, Regular, Large; logging copies it into your foods; the amount is remembered ----
+  await search('butter chicken');
+  const bc = (await rows()).find((x) => x.name === 'Butter chicken');
+  check(bc && bc.pack === 'Indian' && /^1 katori · 400 kcal/.test(bc.sub), `Butter chicken: an Indian dish, 1 katori, 400 kcal (“${bc?.sub}”)`);
+  await click(`[data-pick-open="${bc.key}"]`); await sleep(300);
+  check(J(await ev(`[...document.querySelectorAll('#pick-detail .food-presets .seg-btn')].map(b => b.textContent)`)) === J(['Small', 'Regular', 'Large']), 'portion presets: Small, Regular, Large');
+  check(/approximate, edit to match yours/.test(await text('#pick-detail')) && (await text('#pick-detail .pick-detail-name .pick-pack')) === 'Indian', 'the detail says approximate and names the pack');
+  check(await exists('#pick-star-food') && await exists('#pick-hide-food') && await exists('#pick-edit-food'), 'Add to my foods, Hide and Edit food');
+  await clickText('#pick-detail .food-presets .seg-btn', 'Large'); await sleep(150);
+  check(/^600\skcal · P\s42\sg · C\s18\sg · F\s40\.5\sg$/.test(await text('#pick-total')), `Large: 1.5 portions (“${await text('#pick-total')}”)`);
+  const mineBefore = (await store('m.state.foodIngredients')).length;
+  await click('#pick-detail-add'); await sleep(400);
+  const bcEntry = (await entries()).at(-1);
+  const bcCopy = await store(`m.state.foodIngredients.find(f => f.id === ${J(bc.key.slice(2))})`);
+  check(bcEntry.name === 'Butter chicken' && bcEntry.kcal === 600 && bcEntry.section === 'lunch' && bcEntry.foodId === bcCopy?.id, 'logged: 600 kcal to Lunch');
+  check(bcCopy && bcCopy.pack === 'indian' && bcCopy.uses === 1 && bcCopy.lastQty === 1.5 && (await store('m.state.foodIngredients')).length === mineBefore + 1, 'copied into your foods on use (pack kept, 1.5 remembered)');
+  await search('butter chicken');
+  const again = (await rows()).find((x) => x.name === 'Butter chicken');
+  check(again.list === 'pick-mine' && again.pack === null && /^1\.5 katori · 600 kcal/.test(again.sub) && (await rows()).filter((x) => x.name === 'Butter chicken').length === 1, `next time: yours, at 1.5 katori, listed once (“${again.sub}”)`);
+
+  // ---- a basic ingredient in grams: per 100 g, starts at its usual amount, typed grams remembered ----
+  await search('rice white long grain cooked');
+  const rice = (await rows()).find((x) => x.name === 'Rice, white long-grain, cooked');
+  check(rice && rice.pack === 'Basic' && /^160 g · 208 kcal · P 4\.3 g · C 45\.1 g · F 0\.5 g$/.test(rice.sub), `rice: Basic, per 100 g from USDA, 160 g to start (“${rice?.sub}”)`);
+  await click(`[data-pick-open="${rice.key}"]`); await sleep(300);
+  check(/100 g = 130 kcal, 2\.7 g protein, 28\.2 g carbs, 0\.3 g fat · USDA FoodData Central/.test(await text('#pick-detail')) && (await ev(`document.querySelector('#pick-detail .food-qty-num').value`)) === '160', `grams entry, the USDA numbers per 100 g (“${(await text('#pick-detail .fine'))}”)`);
+  await setValue('#pick-detail .food-qty-num', '200'); await sleep(100);
+  await click('#pick-detail-add'); await sleep(400);
+  const riceEntry = (await entries()).at(-1);
+  check(riceEntry.ingredients[0].qty === 200 && riceEntry.ingredients[0].unit === 'g' && riceEntry.kcal === 260, 'logged 200 g: 260 kcal');
+  check((await store(`m.findFood(${J(rice.key.slice(2))}).lastQty`)) === 200, '200 g remembered for next time');
+
+  // ---- Add to my foods (the star) and Remove: no logging ----
+  await search('gulab jamun');
+  const gj = (await rows()).find((x) => x.name === 'Gulab jamun');
+  await click(`[data-pick-open="${gj.key}"]`); await sleep(300);
+  const n0 = (await entries()).length;
+  await click('#pick-star-food'); await sleep(300);
+  check((await store(`m.isMine(${J(gj.key.slice(2))})`)) === true && (await entries()).length === n0 && (await exists('#pick-unstar-food')), 'Add to my foods: copied, nothing logged');
+  await click('#pick-back'); await sleep(200);
+  await search('');
+  await click('[data-tab="foods"]'); await sleep(200);
+  check(await exists(`#pick-mine [data-pick="${gj.key}"]`), '…and listed under Your foods');
+  await click(`#pick-mine [data-pick-open="${gj.key}"]`); await sleep(300);
+  await click('#pick-unstar-food'); await sleep(300);
+  check((await store(`m.isMine(${J(gj.key.slice(2))})`)) === false, 'Remove from my foods: back in the pack only');
+  await click('#pick-back'); await sleep(200);
+  // The Foods tab browses the packs, filtered by pack; every control 44 px.
+  check(J(await ev(`[...document.querySelectorAll('#pick-packs .seg-btn')].map(b => b.textContent)`)) === J(['All', 'Indian', 'Global', 'Basic']), 'Foods tab: a pack filter (All, Indian, Global, Basic)');
+  await click('#pick-packs [data-pack="basic"]'); await sleep(200);
+  const basicRows = await rows('#pick-foods');
+  check(basicRows.length === 50 && basicRows.every((x) => x.pack === 'Basic') && (await exists('#pick-more')), `Basic: 50 at a time, all Basic (${basicRows.length})`);
+  await closeSheet();
+
+  // ---- backups: only your own and used foods, never the packs ----
+  const exp = await store('m.exportPayload()');
+  const ids = exp.foodIngredients.map((f) => f.id);
+  check(ids.length < 30 && ids.includes(bc.key.slice(2)) && ids.includes(rice.key.slice(2)) && !ids.includes(gj.key.slice(2)) && !JSON.stringify(exp).includes('Mysore pak'), `JSON export: only the ${ids.length} foods you have (the packs’ ~970 are not in it)`);
+
+  // ---- turning a pack off: gone from search and the Foods tab; your copies stay ----
+  await go('#/settings/food'); await sleep(400);
+  await click('#fs-pack-indian'); await sleep(300);
+  check(J(await store('m.state.settings.food.packsOff')) === J(['indian']), 'Indian off: saved in settings (packsOff)');
+  await openPicker();
+  await search('dosa');
+  r = await rows();
+  check(!r.some((x) => x.pack === 'Indian') && !r.some((x) => /^(Plain|Masala|Rava) dosa$/.test(x.name) && x.list === 'pick-pack'), `Indian off: no Indian dishes in search (${r.slice(0, 3).map((x) => x.name).join(', ') || 'none'})`);
+  await search('butter chicken');
+  check((await rows()).some((x) => x.name === 'Butter chicken' && x.list === 'pick-mine'), 'your copy of an Indian dish stays');
+  await search('');
+  await click('[data-tab="foods"]'); await sleep(200);
+  check(!(await exists('#pick-packs [data-pack="indian"]')) && !(await rows('#pick-foods')).some((x) => x.pack === 'Indian'), 'Foods tab: no Indian filter, no Indian rows');
+  await closeSheet();
+  await go('#/settings/food'); await sleep(300);
+  await click('#fs-pack-indian'); await sleep(300);
+  check(!('packsOff' in (await store('m.state.settings.food'))), 'on again: back to the default (no packsOff kept)');
+
+  // ---- offline: the packs come from the service worker's cache; search works ----
+  check(await ev(`navigator.serviceWorker.getRegistration().then(r => !!r?.active)`), 'service worker active');
+  await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  await send('Page.reload', { ignoreCache: false });
+  await sleep(2200);
+  await go(`#/food/${TODAY}`); await sleep(300);
+  await click('[data-section-add="lunch"]'); await sleep(1200);
+  await search('palak');
+  r = await rows();
+  check(r.some((x) => x.list === 'pick-pack' && x.pack === 'Indian') && r.some((x) => x.pack === 'Basic' && /Spinach/.test(x.name)) && !(await exists('#pick-loading')), `offline: pack search works (${r.slice(0, 3).map((x) => x.name).join(', ')})`);
+  await closeSheet();
+  await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+
+  // ---- every width: the picker with packs fits, no sideways scroll, 44 px targets ----
+  for (const [width, mobile] of [[320, true], [360, true], [412, true], [1200, false]]) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height: mobile ? 780 : 900, deviceScaleFactor: mobile ? 2 : 1, mobile });
+    await openPicker();
+    await search('chicken');
+    const sm = await small44('dialog[open]');
+    check((await sheetFits()) && (await noScroll()) && !sm.length, `${width} px picker, search with pack rows: fits, no sideways scroll, controls ≥ 44 px${sm.length ? ` (${J(sm)})` : ''}`);
+    await quiet();
+    await shot(`104-food-packs-search-${width}`);
+    await search('');
+    await click('[data-tab="foods"]'); await sleep(200);
+    const sm2 = await small44('dialog[open]');
+    check((await sheetFits()) && (await noScroll()) && !sm2.length, `${width} px Foods tab with the pack filter: fits, controls ≥ 44 px${sm2.length ? ` (${J(sm2)})` : ''}`);
+    await search('masala dosa');
+    const md = (await rows()).find((x) => x.name === 'Mysore masala dosa');
+    await click(`[data-pick-open="${md.key}"]`); await sleep(300);
+    const sm3 = await small44('dialog[open]');
+    check((await sheetFits()) && (await noScroll()) && !sm3.length, `${width} px a dish’s detail (Small, Regular, Large): fits, controls ≥ 44 px${sm3.length ? ` (${J(sm3)})` : ''}`);
+    await quiet();
+    await shot(`105-food-packs-dish-${width}`);
+    await closeSheet();
+    await go('#/settings/food'); await sleep(400);
+    check((await noScroll()) && !(await small44('#fs-packs')).length, `${width} px Settings → Food packs: fits, controls ≥ 44 px`);
+  }
+  await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+  // Names are text, never markup (pack names and yours).
+  await openPicker();
+  await search('<img');
+  check(!(await exists('dialog[open] img')) && !(await ev('window.__xss === 1')), 'a search with markup shows as text');
+  await closeSheet();
 }
 
 // ---------------- home-screen icon (a preview page: the real launcher draws the installed icon) ----------------

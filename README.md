@@ -14,7 +14,7 @@ No accounts, no backend: everything is stored on the device (IndexedDB).
   - **Key.** A compact legend that opens on tap.
   - **Weekly review.** Sessions done vs planned, volume vs the week before, PRs and bodyweight change, for this week or last week.
   - **Banners.** A dismissible backup nudge after 7 days without a backup, and an install banner that only shows when the app isn't installed (on iPhone it gives the "Share → Add to Home Screen" hint).
-- **Food log** (1.22, redesigned in 1.23; off until you switch it on in Settings → Food log): calories and protein in two taps for anything eaten before, 55 starter foods so nobody types from zero, a picker that adds several foods in one go (and saves them as a meal), and charts in Progress → Food. See Food log (1.23) and Food log (1.22) below.
+- **Food log** (1.22, redesigned in 1.23; off until you switch it on in Settings → Food log): calories and protein in two taps for anything eaten before, food packs (1.24: 972 foods: Indian dishes, American and global dishes, and 643 basic ingredients from USDA FoodData Central, the 55 starter foods among them) searched in place and copied into your foods only when used, a picker that adds several foods in one go (and saves them as a meal), and charts in Progress → Food. See Food packs (1.24), Food log (1.23) and Food log (1.22) below.
 - **Planner.**
   - **Weekly schedule.** The default is Mon Push, Tue Pull, Wed Legs, Thu Break, Fri Upper, Sat Lower, Sun Break. Edits apply from today.
   - **Templates** for Push, Pull, Legs, Upper, Lower and Full body. Each exercise has sets × rep range, rest, weight step and a **primary muscle** tag.
@@ -109,8 +109,9 @@ npm test              # unit tests (node:test, no dependencies); date tests also
 npm run test:browser  # end-to-end at 360 px in headless Chrome, once in light and once in dark (CHROME=/path/to/chrome)
 ```
 
-- **Unit tests** cover dates, the model and its migrations (including v3 → v4 and every older backup format), stats and PRs, plan logic, copying a workout, the consistency definitions (a session moved within the week, a session moved into the next week, Break days, extras, rest days, a schedule change mid-history, the first-week baseline, a week with nothing planned, the running week, thin data, streaks and month figures), the timer and stopwatch, hints, records rows, weekly review, sets per muscle, CSV, body trends, and the warm-up (its checklist, its state, the lock, and that it changes no count or record). `tests/round6.test.js` (1.18) covers warm-up times and total time, reordering and saving the order to a template, search synonyms, typos and the supplement, Volume PRs (including set 1 unchanged at 20 × 10 with sets 2 and 3 going from 6 to 7 reps: a Volume PR and no set-level PR) and next-set targets. `tests/warmupflow.test.js` (1.18.1) covers the warm-up's states (1.19.1): not started, running, ended by the tick, a tick without Start (done, no times invented), the workout clock carrying on after it ends, Start and the tick on past and planned days, that the times editor is gone, and that a 1.18 record with typed times loads and keeps them. `tests/rest.test.js` and `tests/units19.test.js` (1.19) cover compound/isolation, the rest after each set, lb stepping, separate measurement units and the new optional settings. `tests/restmemory.test.js` (1.19.2) covers a saved rest reused across workouts and over a template's rest, the rest before the next exercise, Remember off, ±15 never saved, reset one and all, no heavy extra on a saved rest, validation, and the backup round trip with older files. `tests/programs.test.js` (1.20) covers the week table, the 160 kg fixtures at 15% and 10%, lb rounding to 5 lb with kg stored, the −/+ grid steps, Calibrate's formula, the 8-week prefill cutoff (day 56 recent, day 57 stale) and its 0.90 factor, Use this week (labels, the note, a day built from its plan, a ticked Deadlift left alone), that the sets count as working sets, the optional fields in backups (older files unchanged) and the route. `tests/slots.test.js` (1.21) covers slot ids, a heavy and a light day of one exercise (each its own last time, hint, targets and pre-fill; progress on one never moving the other), fallback 2 (similar reps) and 3 (the estimate and its targets), old data without slots, program weeks unaffected, PRs across slots and the backup round trip. `tests/fiveday.test.js` covers the 5-day split's week, every item, Heavy, notes, library matches, slots, and that your types and templates are never taken over. `tests/theme.test.js` (1.23.1) also checks the carbs and fat colours (3:1 or better on every surface in both themes, apart from each other and the accent, matching the CSS) and the darker dark page (cards stay visibly lighter, text keeps its contrast). `tests/food23.test.js` (1.23) covers sections from the time of day (4–11, 11–16, 16–19, 19–4), the starter foods (every one valid, kcal covering its protein, weight foods per gram with a usual amount), laying them over your own (your edit wins, hide, reset keeping use counts), quantities (half steps, grams, presets, the last amount remembered), auto-saved foods (no name no food, no duplicates, an auto-saved one taking the newest numbers), “Save these as a meal” (same totals when logged again, the name from the section), Recent (meals used lately included) and Frequent, the week strip and its caption, kcal left or over, chart rows with days not logged and the 7-day averages, and old data and files reading the same. `tests/food.test.js` (1.22) covers quick add and calculated kcal, validation, protein-only, totals and protein left, meals summing their ingredients and following every change, per-unit ingredients, the one-time change, snapshots after editing a saved meal, Save as a meal, ranking and search, copy a day, targets and the floor note, weekly averages over logged days, the weekly bodyweight change (and fewer than 3 weigh-ins), the cut check, CSV rows, backups old, new and malformed, the migration check, the snapshot and routes. `tests/dumbbell.test.js` (1.21.1) covers the paired default (and the one-dumbbell exercises), your choice winning, doubling only the volume totals (history, the volume line, the week, the review) while PRs, est. 1RM, targets, hints and the Volume PR answer stay the same, the volume line against the same slot or similar reps (never heavy against light, no number when nothing compares, the Volume PR across slots), and backups old and new. `tests/cardioonly.test.js` covers finishing a cardio-only day, its summary and header count, Add cardio on rest and empty days, the clock, calendar, streak, consistency, review and stats counts, and backups. `tests/follow.test.js` (1.20.1) covers following on and off, the next Deadlift day only, applying once, edits and ticked sets left alone, Undo, moving on after the top set, unticking, a missed day, retargeting, Week 4 → Cycle done, Repeat / Skip / Go back, the hidden suggestion and the program's targets, rest times, the Volume PR, lb, and backups (old and new files, broken fields, snapshots).
+- **Unit tests** cover dates, the model and its migrations (including v3 → v4 and every older backup format), stats and PRs, plan logic, copying a workout, the consistency definitions (a session moved within the week, a session moved into the next week, Break days, extras, rest days, a schedule change mid-history, the first-week baseline, a week with nothing planned, the running week, thin data, streaks and month figures), the timer and stopwatch, hints, records rows, weekly review, sets per muscle, CSV, body trends, and the warm-up (its checklist, its state, the lock, and that it changes no count or record). `tests/round6.test.js` (1.18) covers warm-up times and total time, reordering and saving the order to a template, search synonyms, typos and the supplement, Volume PRs (including set 1 unchanged at 20 × 10 with sets 2 and 3 going from 6 to 7 reps: a Volume PR and no set-level PR) and next-set targets. `tests/warmupflow.test.js` (1.18.1) covers the warm-up's states (1.19.1): not started, running, ended by the tick, a tick without Start (done, no times invented), the workout clock carrying on after it ends, Start and the tick on past and planned days, that the times editor is gone, and that a 1.18 record with typed times loads and keeps them. `tests/rest.test.js` and `tests/units19.test.js` (1.19) cover compound/isolation, the rest after each set, lb stepping, separate measurement units and the new optional settings. `tests/restmemory.test.js` (1.19.2) covers a saved rest reused across workouts and over a template's rest, the rest before the next exercise, Remember off, ±15 never saved, reset one and all, no heavy extra on a saved rest, validation, and the backup round trip with older files. `tests/programs.test.js` (1.20) covers the week table, the 160 kg fixtures at 15% and 10%, lb rounding to 5 lb with kg stored, the −/+ grid steps, Calibrate's formula, the 8-week prefill cutoff (day 56 recent, day 57 stale) and its 0.90 factor, Use this week (labels, the note, a day built from its plan, a ticked Deadlift left alone), that the sets count as working sets, the optional fields in backups (older files unchanged) and the route. `tests/slots.test.js` (1.21) covers slot ids, a heavy and a light day of one exercise (each its own last time, hint, targets and pre-fill; progress on one never moving the other), fallback 2 (similar reps) and 3 (the estimate and its targets), old data without slots, program weeks unaffected, PRs across slots and the backup round trip. `tests/fiveday.test.js` covers the 5-day split's week, every item, Heavy, notes, library matches, slots, and that your types and templates are never taken over. `tests/theme.test.js` (1.23.1) also checks the carbs and fat colours (3:1 or better on every surface in both themes, apart from each other and the accent, matching the CSS) and the darker dark page (cards stay visibly lighter, text keeps its contrast). `tests/foodpacks.test.js` (1.24) covers the food packs: the catalog's sizes and its files (basic under 150 KB gzipped), every food with all four numbers, a unit, a valid id and a name that fits (no duplicate ids, no brand-style names, dish numbers adding up 4/4/9 within 15%), search (every synonym pair asked for, case, accents, apostrophes, prefixes, words in any order, every word needed, the four match ranks), speed on the full catalog, ranking (your meals and foods by use, then recent entries, then the packs), copy on use (a later catalog change leaves the entry and your copy as they were; your copy hides the pack's), portions (Small, Regular, Large) and grams with the last amount remembered, turning packs off (your copies stay; `packsOff` left out when none are off), backups holding only your own and used foods, and loading (one fetch per file relative to the app, a file that fails leaving the rest working). `tests/food23.test.js` (1.23) covers sections from the time of day (4–11, 11–16, 16–19, 19–4), the starter foods (every one valid, kcal covering its protein, weight foods per gram with a usual amount; 1.24: carbs and fat on every one, shown on a 1.23 copy while its numbers are unchanged), your foods (your edit is your copy, hide, reset keeping use counts), quantities (half steps, grams, presets, the last amount remembered), auto-saved foods (no name no food, no duplicates, an auto-saved one taking the newest numbers), “Save these as a meal” (same totals when logged again, the name from the section), Recent (meals used lately included) and Frequent, the week strip and its caption, kcal left or over, chart rows with days not logged and the 7-day averages, and old data and files reading the same. `tests/food.test.js` (1.22) covers quick add and calculated kcal, validation, protein-only, totals and protein left, meals summing their ingredients and following every change, per-unit ingredients, the one-time change, snapshots after editing a saved meal, Save as a meal, ranking and search, copy a day, targets and the floor note, weekly averages over logged days, the weekly bodyweight change (and fewer than 3 weigh-ins), the cut check, CSV rows, backups old, new and malformed, the migration check, the snapshot and routes. `tests/dumbbell.test.js` (1.21.1) covers the paired default (and the one-dumbbell exercises), your choice winning, doubling only the volume totals (history, the volume line, the week, the review) while PRs, est. 1RM, targets, hints and the Volume PR answer stay the same, the volume line against the same slot or similar reps (never heavy against light, no number when nothing compares, the Volume PR across slots), and backups old and new. `tests/cardioonly.test.js` covers finishing a cardio-only day, its summary and header count, Add cardio on rest and empty days, the clock, calendar, streak, consistency, review and stats counts, and backups. `tests/follow.test.js` (1.20.1) covers following on and off, the next Deadlift day only, applying once, edits and ticked sets left alone, Undo, moving on after the top set, unticking, a missed day, retargeting, Week 4 → Cycle done, Repeat / Skip / Go back, the hidden suggestion and the program's targets, rest times, the Volume PR, lb, and backups (old and new files, broken fields, snapshots).
 - **The browser test** pins the clock to Fri 20 Nov 2026 and imports a v3 backup. It then checks:
+  - 1.24: food packs: Settings → Food log → Food packs (three switches, all on, their sizes, the USDA credit; also in About), search with synonyms and accents (chapati, lady finger, baingan, dahi, soy nuggets, JALAPEÑO, kidney beans), every row showing kcal, P, C and F (each number kept with its unit), pack labels on pack rows only, yours before the packs, 50 rows then “Show more”, **search speed** (searching and drawing under 50 ms a keystroke with the CPU slowed 4×), a dish in portions (Small, Regular, Large; logged Large: copied into your foods with its pack and 1.5 remembered, listed once next time), a basic ingredient in grams (the USDA numbers per 100 g, 200 g typed and remembered), Add to my foods and Remove (nothing logged), the Foods tab's pack filter (50 at a time), the export holding only your own and used foods, turning Indian off (gone from search and the Foods tab, your copy stays, back to the default when on again), **offline search** (reloaded offline, packs from the service worker's cache), markup in a search shown as text, and at 320, 360, 412 and 1200 px the picker with pack rows, the Foods tab and a dish's detail fitting with 44 px targets (`104-…`, `105-…`); the subpath suite loads all three packs offline under `/VANE/` and searches them, and the data safety suite reads 1.23 food data unchanged beside the packs;
   - 1.23.1: the Food header as a plain card in the indigo accent (ring, bar, Add), carbs and fat as two labelled colours at 3:1 or better on the card and the page, the week strip (one target line over the plot only, the outlined selected day, baseline ticks, “Nothing logged yet this week”), the darker dark page, and at 320, 360, 412 and 1200 px the header, This week and Quick add cards lining up with Settings' cards (left, right and width) with nothing inside them past their right edge;
   - 1.23: the food log redesign: a fresh install showing the starter foods at once, the picker (search focused, the section from the time, + per row, the running bar and its Undo, “Save these as a meal” named from the section), **tap counts** (3 foods = open + 3 taps + Done; a saved meal from the Day card in 2 taps; the target in 2 taps; a brand-new food with only name, kcal and protein, then found in Foods), quick add (Enter adds and keeps focus, auto-saved with a name, Undo removes the food it made), the header band (kcal left / over, labelled protein markers, the Food colour), the week strip and its caption, copy buttons only when there is something to copy, Frequent chips (one tap, ½–2, long press, the amount remembered), sections (subtotals, collapse, expand, grams, move, delete with Undo), starter foods (edit, hide, Reset), the Day card (rings, “g protein to go”, +, empty with 3 chips), Progress → Food (Week / Month, four panels on one date axis, labelled target line and band, tap-a-day readout, the table), protein only, reduced motion, and 320, 360, 412 px and a 1200 px window (no sideways scroll, 44 px targets, toasts never over a control) (`96-…` to `103-…`); the security suite checks a malicious backup's 1.23 fields and the picker and chips showing its names as text, the data safety suite carries the 1.23 fields through a migration, and the subpath suite opens the picker offline;
   - 1.22: the food log off by default (nothing on Settings, the day, Progress or #/food), switched on, the day card and its numbers, Enter to add, the decimal keypad, validation, calculated kcal, targets, Protein left and the floor note, delete and Undo, editing, a meal with two ingredients (total and quantity scaling), Save to ingredients, one-tap logging, expanded entries, change for this time, a renamed and a deleted meal leaving entries alone, Undo, ranking, ingredients and search, Save as a meal, Copy yesterday (and Undo) and Copy this day to, Protein only, Progress → Food (logged days only, bars and tables, bodyweight, Cut check), an Undo toast never over a control once scrolled, markup in a name staying text, export and import, and 320, 360 and 412 px (`96-…` to `103-…`); the data safety, security and subpath suites check food through a migration and its snapshot, a malicious backup's food fields, and the food screens offline under /VANE/;
@@ -145,6 +146,17 @@ npm run test:browser  # end-to-end at 360 px in headless Chrome, once in light a
 
 ## Manual test checklist
 
+### 1.24
+- [ ] Settings → Food log → Food packs: Indian, American and global, Basic ingredients, all on, each with its number of foods; the USDA credit there and in Settings → About.
+- [ ] Picker: search "chapati" (Roti), "lady finger" (okra), "dahi" (curd and yogurt), "soy nuggets" (soya chunks). Every row shows kcal, P, C, F; pack rows carry a small Indian / Global / Basic label.
+- [ ] Search "butter chicken": open it, Small / Regular / Large, tap Large, Add. Search again: it's under Yours at 1.5 katori, once.
+- [ ] Search "rice white cooked": per 100 g from USDA, starts at 160 g; type 200, Add; next time it starts at 200.
+- [ ] Open a dish: Add to my foods (it appears under Your foods on the Foods tab), then Remove from my foods.
+- [ ] Foods tab: All / Indian / Global / Basic; 50 rows, then "Show 50 more". Typing stays instant on your phone.
+- [ ] Settings → turn Indian off: no Indian dishes in search, your butter chicken stays. Turn it back on.
+- [ ] Airplane mode: open the picker and search; the packs are there.
+- [ ] Settings → Backup → export: the file has only your foods (a few), not the packs.
+
 ### 1.23.1
 - [ ] Food screen, light and dark: the header is a plain card (no green block), the ring, protein bar, Add and links are indigo. Log something with carbs and fat: amber and teal dots with "Carbs 24 g", "Fat 4 g".
 - [ ] This week: the shown day has an indigo outline and a bold label; days with nothing logged are a short tick; one dashed target line over the bars with "Target 2,150". A new week with nothing logged: "Nothing logged yet this week".
@@ -155,12 +167,12 @@ npm run test:browser  # end-to-end at 360 px in headless Chrome, once in light a
 - [ ] Settings → Food log → on. The Day card says "Log your first meal". Tap its +: the picker opens on Foods with the starter foods, the section from the time of day.
 - [ ] Tap + on Egg, Roti and Paneer: "3 added, 453 kcal, 27 g protein". Undo takes the last off. "Save these as a meal" → Breakfast → Done.
 - [ ] Day card + again: the meal is at the top of Recent; one tap logs it.
-- [ ] Search "paneer tikka": Create, 320 kcal, 22 g, Save and add. Search again: it's a Food.
+- [ ] Search a name no pack has (1.24: "paneer tikka" is now in the Indian pack): Create, 320 kcal, 22 g, Save and add. Search again: it's a Food.
 - [ ] Food screen: "Target 2,150, edit" → change it, and "Use my profile". Over the target: "320 kcal over", the ring dashed.
 - [ ] Protein: the markers are labelled with the range's numbers. The week strip: empty outlines for days not logged; tap one to go there.
 - [ ] Quick add: kcal and protein, Enter: added, the keyboard stays up. With a name (More): saved to Foods.
 - [ ] Frequent: tap a chip; the arrow (or press and hold) for ½–2. Sections: + per section, move an entry, expand a meal, change a food's grams.
-- [ ] A starter food: edit it, hide it; Settings → Food log → Reset starter foods.
+- [ ] A starter food: edit it, hide it; Settings → Food log → Reset pack foods (1.24; was Reset starter foods).
 - [ ] Progress → Food: Week and Month; tap a day; View as table. Light and dark; turn the phone sideways.
 
 ### 1.22
@@ -285,7 +297,7 @@ Run through this on a real phone after deploying, since browsers differ here.
 
 The repository root *is* the site. All paths are relative, so it works at a domain root or a sub-path such as `username.github.io/workout-tracker/`.
 
-**Before every deploy, bump the version** in `sw.js` (`VERSION`) and `js/model.js` (`APP_VERSION`); this release is 1.23.1. Installed copies then show "A new version is ready" with an **Update** button, or you can use Settings → App → Check for updates. `npm test` fails if the two values differ, or if a file in `js/`, `css/`, `icons/` or `fonts/` is missing from the service worker's precache list.
+**Before every deploy, bump the version** in `sw.js` (`VERSION`) and `js/model.js` (`APP_VERSION`); this release is 1.24.0. Installed copies then show "A new version is ready" with an **Update** button, or you can use Settings → App → Check for updates. `npm test` fails if the two values differ, or if a file in `js/`, `css/`, `icons/` or `fonts/` is missing from the service worker's precache list.
 
 ### GitHub Pages
 The repo `VANE` is served at `https://<you>.github.io/VANE/`. Every URL in the app is relative (manifest `start_url`/`scope`/`id` are `./`, the service worker registers `./sw.js` and precaches `./…`), so the sub-path just works. `npm run test:subpath` proves it: it serves the built site under `/VANE/` and checks the service worker scope, the precache, the manifest, Chrome's install criteria and offline use.
@@ -478,6 +490,17 @@ Backup file: `{ app, schemaVersion: 9, appVersion, exportedAt, units: 'kg' (stor
 - **Volume vs last time** (1.21.1): "Volume +80 kg vs last time" compares with the same slot's last time, else a session at similar reps (within 2 of the range), and otherwise shows no number: never a heavy day against a light one, never an estimate. No rep range: its own slot only. A Volume PR still counts every session of the exercise; with nothing comparable the line shows only the **Volume PR** badge.
 - **Data:** optional `slot` and `heavy` on a day's exercise; optional `slot`, `heavy`, `note`, `bodyweight` on a template item (and in saved splits). No schema bump (still v12); older files import with no slots on their days.
 
+### Food packs (1.24)
+- **What:** 972 ready-made foods to search and log in two taps, in three packs: **Indian** (194: 168 home and restaurant dishes plus 26 starter foods), **American and global** (110: 106 dishes plus 4 starter foods) and **Basic ingredients** (668: 643 single foods per 100 g from USDA FoodData Central plus 25 starter foods). Settings → Food log → **Food packs** turns each one on or off (all on by default); a pack turned off leaves search and the Foods tab, and foods already in your foods stay.
+- **A catalog, not your data:** the packs are read-only files (`data/foods/indian.json`, `global.json`, `basic.json`, 58 KB together, 22 KB gzipped) loaded when the picker or Settings first needs them (`js/foodpacks.js`), and precached by the service worker, so search works offline and under `/VANE/`. A pack food is copied into your foods (same id, with `pack`) only when you **log** it, **edit** it, **Add to my foods** (the star) or **Hide** it. From then on it's yours: a later version changing the pack never changes your copy or anything you logged (entries are snapshots anyway). JSON backups hold only your own and used foods, never the catalog. **Remove from my foods** drops your copy (the food stays in its pack); **Reset pack foods** puts edited copies back to the pack's numbers and shows hidden ones again (use counts and the last amount stay).
+- **Search** (`searchAll`): case, accents and apostrophes ignored; every word you type must start a word of the name, a synonym or the food's extra words (or, from 3 letters, sit inside one: "nut" finds peanuts). Synonyms: roti / chapati / phulka, curd / dahi / yoghurt / yogurt, paneer / cottage cheese, capsicum / bell pepper, brinjal / eggplant / baingan / aubergine, okra / bhindi / lady finger, coriander / cilantro / dhania, maida / all-purpose flour, atta / whole wheat flour, ghee / clarified butter, chickpeas / chole / chana, kidney beans / rajma, lentils / dal, rice / chawal, potato / aloo, spinach / palak, soya chunks / soy nuggets, plus soy / soya, prawn / shrimp, mutton / goat, mince / keema, cauliflower / gobi, peas / matar, semolina / sooji / rava, fenugreek / methi, buttermilk / chaas, omelette / omelet, fries / french fries. **Ranking:** your meals and foods first (best match, then most used, then most recent), then recent entries that are not a saved meal or food, then the packs (best match, the everyday starter foods first, then shorter names). Each group is headed (Yours, Recent, Food packs); 50 rows show, then **Show 50 more**. Searching and drawing the full catalog takes under 50 ms a keystroke with the CPU slowed 4× (the browser suite checks it).
+- **Rows:** every row shows kcal, protein, carbs and fat ("180 kcal · P 9 g · C 22 g · F 6.5 g"; a dash for a number you never entered; protein only hides kcal), and pack rows carry the pack's name as a small label (Indian, Global, Basic). The Foods tab lists **Your foods**, then the packs with a filter (All, Indian, Global, Basic).
+- **Amounts:** a pack dish comes in portions: **Small, Regular, Large** (0.75, 1 and 1.5 of its unit, numbers given for Regular), and any other amount can be typed. A basic ingredient is per 100 g and starts at its usual amount (160 g of cooked rice, 50 g for an egg), in grams. The last amount you logged is remembered per food (on your copy).
+- **Content:** Basic ingredients come from **USDA FoodData Central, SR Legacy (April 2018)**. Its API Guide states that "USDA FoodData Central data are in the public domain and they are not copyrighted", "published under CC0 1.0 Universal (CC0 1.0)", and that "No permission is needed for their use, but we request that users list FoodData Central as the source of the data" (checked on fdc.nal.usda.gov, December 2026). The numbers are USDA's per 100 g (kcal rounded to 1, grams to 0.1; carbs are "by difference", fibre included); the names are shortened, with Indian names in brackets where useful. The dishes are rounded typical values written for VANE, not copied from any database, with no brand names, and marked "approximate, edit to match yours"; their calories match their protein, carbs and fat (4/4/9) within 15%.
+- **Credit:** Basic ingredients: U.S. Department of Agriculture, Agricultural Research Service. FoodData Central (SR Legacy, April 2018). fdc.nal.usda.gov. Public domain (CC0 1.0). Shown in Settings → Food log and Settings → About.
+- **Rebuilding the packs:** `tools/foodpacks/` holds the lists (`basic.txt`: a name, a pattern for the USDA description and a usual amount per line; `indian.txt` and `global.txt`: the dishes). `node tools/foodpacks/build.mjs --usda <folder of the SR Legacy CSV files> [--csv table.csv]` checks them (unique ids, all four numbers, names that fit, dish numbers adding up) and writes `data/foods/*.json`; `--csv` also writes the whole table for review. The app never runs it and makes no network calls.
+- **Data:** optional fields only, no schema bump (still v12). Saved foods gain `pack` (your copy of a pack food); `settings.food.packsOff` lists the packs turned off and is left out when none are. Starter foods gained carbs and fat; a starter food you used in 1.23 shows them while its numbers are unchanged (the saved copy isn't rewritten). Older data and backups read exactly as before.
+
 ### Food log (1.23)
 - **Why:** adding food took too long (a form with kcal typed every time, meals that started empty, building a meal as a separate chore). 1.23 is a redesign of the same features, not new ones: logging something eaten before is 2 taps; several foods are one sheet, one tap each, then Done; a new food is a name, kcal and protein, and it's saved for next time.
 - **Colour** (1.23.1): the food screens use the app's own indigo accent (ring, bars, Add, links), with no hue of their own; the 1.23.0 green is gone. Carbs and fat are amber (`--carbs`) and teal (`--fat`), always beside their label and number: light `#A3650E` / `#137A73`, dark `#D9A04E` / `#4DB8AC`, at least 4.2:1 on every card, page and well surface (`tests/theme.test.js` checks 3:1 or better, and that they're apart from each other and the accent).
@@ -489,71 +512,71 @@ Backup file: `{ app, schemaVersion: 9, appVersion, exportedAt, units: 'kg' (stor
   - **Sections:** Breakfast, Lunch, Snacks, Dinner, each with its subtotal and its own +. The default comes from the time you log (4–11 Breakfast, 11–16 Lunch, 16–19 Snacks, 19–4 Dinner; entries from 1.22 go by the time they were logged); ⋯ → Move to changes it. Empty sections are one "+ Add" line. A meal entry expands to its ingredients; a food entry opens its amount; edit, delete and Undo as before.
   - **Copy yesterday** and **Copy day to…** show only when there's something to copy.
 - **The picker** (any +, and the Day card's +): full height, search focused, the section preselected (changeable), tabs **Recent** (what you logged in the last 30 days and meals used lately, once each, newest first), **Meals** and **Foods**. Every row's + logs one serving at once; tapping the row opens its amount (units in half steps, weight foods in grams with ½–2 usual amounts, and a number field), plus Edit / Hide (starter) or Delete (yours), and for meals Change for this time, Edit, Copy and edit, Delete. The sheet stays open with "3 added, 520 kcal, 38 g protein", **Undo** (the last one) and **Done**; with 2 or more added, **Save these as a meal** (name prefilled from the section, "Breakfast", or "Breakfast (2)" if taken). A search that finds nothing offers **Create "paneer tikka"** with kcal and protein and **Save and add** (saved to Foods). The meal editor from 1.22 is still there for building or changing a meal by hand.
-- **Starter foods** (`js/starterfoods.js`, 55): rounded typical numbers written for this app, not copied from any database, marked "approximate, edit to match yours". They're laid over your saved foods: editing one saves your copy under the same id (`starter: true`), hiding stores `hidden: true`, and Settings → Food log → **Reset starter foods** puts them back as shipped (your own foods, meals and logged entries stay; how often you used one stays). A fresh install shows them at once; nothing is written until you change or use one.
+- **Starter foods** (`js/starterfoods.js`, 55): rounded typical numbers written for this app, not copied from any database, marked "approximate, edit to match yours". 1.24: they're part of the food packs (each in its pack, first in every list, with carbs and fat added) and are copied into your foods only when used, like every pack food; **Reset pack foods** replaced Reset starter foods. In 1.23 they were laid over your saved foods: editing one saves your copy under the same id (`starter: true`), hiding stores `hidden: true`, and Settings → Food log → **Reset starter foods** puts them back as shipped (your own foods, meals and logged entries stay; how often you used one stays). A fresh install shows them at once; nothing is written until you change or use one.
 - **Day card:** two small rings (calories and protein) with their numbers inside, "453 of 2,150 kcal · 27 of 130 g protein", "103 g protein to go", and a + that opens the picker (section from the time). The body opens the Food screen. Nothing logged: "Log your first meal" and up to 3 frequent chips.
 - **Progress → Food:** Week (the last 7 days) or Month (the last 30): averages over logged days and "5 of 7 days logged" as tiles; four inline-SVG panels on one date axis (never a dual axis): daily calories as bars with the target as a labelled dashed line and the 7-day average as a line, daily protein as bars with the target range as a labelled band, bodyweight's 7-day average (from the Body log) on its own scale, and a "days logged" dot row (outlined = not logged). Tap a day (or use the arrow keys) to read it in all four; **View as table** lists every day ("Not logged" where nothing was). The Cut check as tiles, and when there isn't enough data it says what it still needs. Nothing logged in the range: a friendly empty state with a link to log today.
 - **Accessibility:** 44 px targets (the week strip's day columns are 41 px wide at 320 px, 44 px and up from 360 px), visible focus, numbers always as text beside bars and rings, the meal chooser 2 × 2 on narrow phones instead of scrolling, reduced motion respected (no sheet animation).
-- **Data:** optional fields only, no schema bump (still v12). Entries: `section` (`breakfast` | `lunch` | `snacks` | `dinner`; missing = from the time) and `foodId` (the saved or starter food it came from). Saved foods (`foodIngredients`): `starter`, `hidden`, `auto` (saved by logging), `serving` (the usual amount of a g/ml food), `lastQty`, `uses`, `lastUsed`. Weight foods keep numbers per gram as in 1.22. Import cleans every one (wrong types dropped, `starter` only on a real starter id, no `__proto__` food links); 1.22 data and files read exactly as before.
+- **Data:** optional fields only, no schema bump (still v12). Entries: `section` (`breakfast` | `lunch` | `snacks` | `dinner`; missing = from the time) and `foodId` (the saved or starter food it came from). Saved foods (`foodIngredients`): `starter`, `hidden`, `auto` (saved by logging), `pack` (1.24: your copy of a pack food), `serving` (the usual amount of a g/ml food), `lastQty`, `uses`, `lastUsed`. Weight foods keep numbers per gram as in 1.22. Import cleans every one (wrong types dropped, `starter` only on a real starter id, no `__proto__` food links); 1.22 data and files read exactly as before.
 
-**Starter foods** (approximate; per unit, or per 100 g / 100 ml with the usual amount):
+**Starter foods** (approximate; per unit, or per 100 g / 100 ml with the usual amount; 1.24 adds carbs, fat and the pack):
 
-| Food | Amount | kcal | Protein g |
-|---|---|---:|---:|
-| Egg (boiled) | 1 egg | 78 | 6 |
-| Egg white | 1 egg white | 17 | 3.5 |
-| Omelette (2 eggs) | 1 omelette | 190 | 13 |
-| Roti | 1 roti | 110 | 3 |
-| Paratha (plain) | 1 paratha | 260 | 5 |
-| Aloo paratha | 1 paratha | 300 | 6 |
-| Cooked rice | 1 katori | 195 | 4 |
-| Brown rice (cooked) | 1 katori | 165 | 4 |
-| Dal | 1 katori | 150 | 8 |
-| Rajma | 1 katori | 200 | 9 |
-| Chole | 1 katori | 230 | 10 |
-| Sambar | 1 katori | 110 | 5 |
-| Khichdi | 1 katori | 200 | 7 |
-| Vegetable sabzi (dry) | 1 katori | 150 | 3 |
-| Palak paneer | 1 katori | 250 | 12 |
-| Chicken curry | 1 katori | 240 | 20 |
-| Idli | 1 idli | 40 | 2 |
-| Plain dosa | 1 dosa | 135 | 3 |
-| Masala dosa | 1 dosa | 300 | 6 |
-| Poha | 1 plate | 250 | 5 |
-| Upma | 1 plate | 250 | 6 |
-| Moong dal chilla | 1 chilla | 120 | 7 |
-| Moong sprouts | 1 katori | 80 | 6 |
-| Green salad | 1 bowl | 30 | 1 |
-| Bread (white) | 1 slice | 70 | 2.5 |
-| Bread (brown) | 1 slice | 70 | 3 |
-| Boiled potato | 1 potato | 130 | 3 |
-| Sweet potato (boiled) | 1 sweet potato | 100 | 2 |
-| Banana | 1 banana | 105 | 1 |
-| Apple | 1 apple | 95 | 0.5 |
-| Orange | 1 orange | 60 | 1 |
-| Mango (sliced) | 1 cup | 100 | 1.5 |
-| Peanut butter | 1 tbsp | 95 | 4 |
-| Ghee | 1 tsp | 45 | 0 |
-| Cooking oil | 1 tsp | 40 | 0 |
-| Sugar | 1 tsp | 16 | 0 |
-| Tea with milk and sugar | 1 cup | 70 | 2 |
-| Buttermilk (chaas) | 1 glass | 50 | 3 |
-| Protein bar | 1 bar | 200 | 20 |
-| Whey protein | 1 scoop | 120 | 24 |
-| Samosa | 1 samosa | 260 | 4 |
-| Chicken biryani | 1 plate | 500 | 25 |
-| Paneer | per 100 g (usual 100 g) | 265 | 18 |
-| Tofu (firm) | per 100 g (usual 100 g) | 145 | 16 |
-| Soya chunks (dry) | per 100 g (usual 30 g) | 345 | 52 |
-| Chicken breast (cooked) | per 100 g (usual 100 g) | 165 | 31 |
-| Fish (cooked) | per 100 g (usual 100 g) | 130 | 23 |
-| Curd (dahi) | per 100 g (usual 100 g) | 60 | 3.5 |
-| Greek yogurt (plain) | per 100 g (usual 100 g) | 75 | 10 |
-| Milk (toned) | per 100 ml (usual 250 ml) | 58 | 3.1 |
-| Oats (dry) | per 100 g (usual 40 g) | 380 | 13 |
-| Peanuts (roasted) | per 100 g (usual 30 g) | 585 | 24 |
-| Almonds | per 100 g (usual 20 g) | 580 | 21 |
-| Roasted chana | per 100 g (usual 30 g) | 370 | 20 |
-| Makhana (roasted) | per 100 g (usual 30 g) | 350 | 10 |
+| Food | Amount | kcal | Protein g | Carbs g | Fat g | Pack |
+|---|---|---|---|---|---|---|
+| Egg (boiled) | 1 egg | 78 | 6 | 0.6 | 5.3 | Basic ingredients |
+| Egg white | 1 egg white | 17 | 3.5 | 0.2 | 0.1 | Basic ingredients |
+| Omelette (2 eggs) | 1 omelette | 190 | 13 | 1.5 | 14.5 | American and global |
+| Roti | 1 roti | 110 | 3 | 18 | 3 | Indian |
+| Paratha (plain) | 1 paratha | 260 | 5 | 33 | 12 | Indian |
+| Aloo paratha | 1 paratha | 300 | 6 | 40 | 13 | Indian |
+| Cooked rice | 1 katori | 195 | 4 | 43 | 0.4 | Indian |
+| Brown rice (cooked) | 1 katori | 165 | 4 | 34 | 1.3 | Indian |
+| Dal | 1 katori | 150 | 8 | 20 | 4.5 | Indian |
+| Rajma | 1 katori | 200 | 9 | 28 | 6 | Indian |
+| Chole | 1 katori | 230 | 10 | 30 | 8 | Indian |
+| Sambar | 1 katori | 110 | 5 | 15 | 3.5 | Indian |
+| Khichdi | 1 katori | 200 | 7 | 32 | 5 | Indian |
+| Vegetable sabzi (dry) | 1 katori | 150 | 3 | 14 | 9.5 | Indian |
+| Palak paneer | 1 katori | 250 | 12 | 9 | 19 | Indian |
+| Chicken curry | 1 katori | 240 | 20 | 8 | 14.5 | Indian |
+| Idli | 1 idli | 40 | 2 | 8 | 0.2 | Indian |
+| Plain dosa | 1 dosa | 135 | 3 | 20 | 5 | Indian |
+| Masala dosa | 1 dosa | 300 | 6 | 42 | 12 | Indian |
+| Poha | 1 plate | 250 | 5 | 40 | 8 | Indian |
+| Upma | 1 plate | 250 | 6 | 36 | 9 | Indian |
+| Moong dal chilla | 1 chilla | 120 | 7 | 15 | 3.5 | Indian |
+| Moong sprouts | 1 katori | 80 | 6 | 13 | 0.4 | Indian |
+| Green salad | 1 bowl | 30 | 1 | 6 | 0.2 | American and global |
+| Bread (white) | 1 slice | 70 | 2.5 | 13 | 0.9 | Basic ingredients |
+| Bread (brown) | 1 slice | 70 | 3 | 12 | 1 | Basic ingredients |
+| Boiled potato | 1 potato | 130 | 3 | 30 | 0.2 | Basic ingredients |
+| Sweet potato (boiled) | 1 sweet potato | 100 | 2 | 23 | 0.2 | Basic ingredients |
+| Banana | 1 banana | 105 | 1 | 27 | 0.4 | Basic ingredients |
+| Apple | 1 apple | 95 | 0.5 | 25 | 0.3 | Basic ingredients |
+| Orange | 1 orange | 60 | 1 | 15 | 0.2 | Basic ingredients |
+| Mango (sliced) | 1 cup | 100 | 1.5 | 25 | 0.6 | Basic ingredients |
+| Peanut butter | 1 tbsp | 95 | 4 | 3.5 | 8 | Basic ingredients |
+| Ghee | 1 tsp | 45 | 0 | 0 | 5 | Basic ingredients |
+| Cooking oil | 1 tsp | 40 | 0 | 0 | 4.5 | Basic ingredients |
+| Sugar | 1 tsp | 16 | 0 | 4 | 0 | Basic ingredients |
+| Tea with milk and sugar | 1 cup | 70 | 2 | 10 | 2.3 | Indian |
+| Buttermilk (chaas) | 1 glass | 50 | 3 | 5 | 2 | Indian |
+| Protein bar | 1 bar | 200 | 20 | 18 | 6 | American and global |
+| Whey protein | 1 scoop | 120 | 24 | 3 | 1.5 | American and global |
+| Samosa | 1 samosa | 260 | 4 | 30 | 14 | Indian |
+| Chicken biryani | 1 plate | 500 | 25 | 60 | 17 | Indian |
+| Paneer | per 100 g (usual 100 g) | 265 | 18 | 1.2 | 20.8 | Basic ingredients |
+| Tofu (firm) | per 100 g (usual 100 g) | 145 | 16 | 2.8 | 8.7 | Basic ingredients |
+| Soya chunks (dry) | per 100 g (usual 30 g) | 345 | 52 | 33 | 0.5 | Basic ingredients |
+| Chicken breast (cooked) | per 100 g (usual 100 g) | 165 | 31 | 0 | 3.6 | Basic ingredients |
+| Fish (cooked) | per 100 g (usual 100 g) | 130 | 23 | 0 | 4 | Basic ingredients |
+| Curd (dahi) | per 100 g (usual 100 g) | 60 | 3.5 | 4.7 | 3.3 | Basic ingredients |
+| Greek yogurt (plain) | per 100 g (usual 100 g) | 75 | 10 | 3.6 | 2 | Basic ingredients |
+| Milk (toned) | per 100 ml (usual 250 ml) | 58 | 3.1 | 4.7 | 3 | Basic ingredients |
+| Oats (dry) | per 100 g (usual 40 g) | 380 | 13 | 67.7 | 6.5 | Basic ingredients |
+| Peanuts (roasted) | per 100 g (usual 30 g) | 585 | 24 | 21.5 | 49.7 | Basic ingredients |
+| Almonds | per 100 g (usual 20 g) | 580 | 21 | 21.6 | 49.9 | Basic ingredients |
+| Roasted chana | per 100 g (usual 30 g) | 370 | 20 | 58 | 5.5 | Indian |
+| Makhana (roasted) | per 100 g (usual 30 g) | 350 | 10 | 77 | 0.1 | Indian |
 
 ### Food log (1.22)
 - **Off by default.** Settings → **Food log**: the switch (nothing food-related shows until it's on; switching off hides it all and deletes nothing), **Protein only** (hides every calorie number and asks for protein instead), optional target overrides, and **Export food as CSV**. No new tab: the Day screen gets a **Food** card ("1,420 / 2,150 kcal, protein 98 / 140 g") that opens the Food screen for that date (`#/food/YYYY-MM-DD`), and Progress gets a **Food** view (`#/progress/~food`).

@@ -151,7 +151,7 @@ check(J(after.meta.splits.map((sp) => [sp.id, sp.name, sp.days, sp.types])) === 
   'saved splits kept, with Treadmill in their templates');
 check(!('defaultCardioMinutes' in after.meta.settings), 'the old setting is gone from storage');
 check(J([after.meta.foodLog, after.meta.meals, after.meta.foodIngredients]) === J([V10.meta.foodLog, V10.meta.meals, V10.meta.foodIngredients]), 'food entries, saved meals and ingredients: exactly as they were');
-check(await ev(`import('./js/store.js').then((m) => m.entriesOn('2026-11-16').length === 2 && m.state.meals.length === 1 && m.state.foodIngredients.length === 1 && m.entriesOn('2026-11-16')[0].section === 'breakfast' && m.state.foodIngredients[0].lastQty === 2 && m.foods().length > 40)`), '…and the app reads them (1.23 fields included; the starter foods are there beside them)');
+check(await ev(`import('./js/store.js').then((m) => m.entriesOn('2026-11-16').length === 2 && m.state.meals.length === 1 && m.state.foodIngredients.length === 1 && m.entriesOn('2026-11-16')[0].section === 'breakfast' && m.state.foodIngredients[0].lastQty === 2 && m.foods().length === 1 && m.pickablePackFoods().length > 40)`), '…and the app reads them (1.23 fields included; 1.24: your 1 food is yours, the starter foods are in the food packs beside it)');
 check(after.sessions[0].exercises.some((e) => e.kind === 'cardio' && e.name === 'Treadmill' && e.cardio.minutes === 20 && e.cardio.done), 'old treadmill minutes became a Treadmill entry');
 
 // ---- 2. A migration whose check fails: rolled back, explained, exportable ----

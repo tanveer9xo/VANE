@@ -1,6 +1,6 @@
 // Offline-first service worker: precache the whole app, serve from cache, update atomically.
 // Bump VERSION on every deploy (must match APP_VERSION in js/model.js — a test checks this).
-const VERSION = '1.23.1';
+const VERSION = '1.24.0';
 // The data format this version stores (= SCHEMA_VERSION in js/model.js; a test checks). The update banner asks a
 // waiting worker for it, to suggest a backup before an update that changes how data is stored.
 const SCHEMA = 12;
@@ -11,6 +11,9 @@ const ASSETS = [
   './index.html',
   './manifest.webmanifest',
   './data/exercises.json',
+  './data/foods/indian.json', // 1.24: the food packs, so search works offline
+  './data/foods/global.json',
+  './data/foods/basic.json',
   './css/styles.css',
   './js/app.js',
   './js/body.js',
@@ -37,6 +40,7 @@ const ASSETS = [
   './js/dumbbell.js',
   './js/food.js',
   './js/starterfoods.js',
+  './js/foodpacks.js',
   './js/foodchart.js',
   './js/programs.js',
   './js/follow.js',

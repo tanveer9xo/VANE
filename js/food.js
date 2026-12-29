@@ -9,12 +9,15 @@
 //                    ingredients), uses, lastUsed, createdAt }]
 //   line         = { name, qty, unit, kcal, protein, carbs, fat }   numbers for that quantity
 //   ingredients  = [{ id, name, unit, kcal, protein, carbs, fat, createdAt }]   numbers for ONE unit ("1 egg = 78 kcal")
+//   1.24: a saved food copied from a food pack keeps the pack food's id and gets `pack` (foodpacks.js);
+//         settings.food.packsOff = the packs turned off (left out when none are).
 //
 // A logged entry is a snapshot: its title and ingredient lines are copied, so editing or deleting a saved meal or
 // ingredient later never changes it. kcal left blank with macros given is worked out as 4/4/9 and marked "calculated".
 import { addDays, startOfWeek, isValidISODate } from './dates.js';
 import { movingAverage } from './body.js';
-import { STARTER_FOODS, STARTER_IDS } from './starterfoods.js';
+import { STARTER_FOODS, STARTER_IDS, STARTER_PACK } from './starterfoods.js';
+import { PACK_IDS, DISH_PACKS, PORTIONS } from './foodpacks.js';
 
 // 1.23: the day's meal sections. An entry's own section wins; one without (1.22 data) goes by the time it was logged.
 export const SECTIONS = ['breakfast', 'lunch', 'snacks', 'dinner'];
@@ -131,6 +134,7 @@ export function normalizeMeal(raw) {
   };
 }
 
+const packOf = (raw) => (PACK_IDS.includes(raw?.pack) ? raw.pack : STARTER_PACK[raw?.id] ?? null);
 export function normalizeIngredient(raw) {
   const name = text(raw?.name);
   if (!name || !idOk(raw?.id) || RESERVED.has(raw.id)) return null;
@@ -143,6 +147,7 @@ export function normalizeIngredient(raw) {
     createdAt: Number.isFinite(raw.createdAt) && raw.createdAt > 0 ? raw.createdAt : 0,
     // 1.23, all optional (left out when unset, so 1.22 records read back unchanged):
     ...(STARTER_IDS.has(raw.id) ? { starter: true } : {}), // one of the starter foods (your copy of it)
+    ...(packOf(raw) ? { pack: packOf(raw) } : {}), // 1.24: your copy of a food from this pack (same id)
     ...(raw.hidden === true ? { hidden: true } : {}), // hidden from Foods and search
     ...(raw.auto === true ? { auto: true } : {}), // saved by logging it (quick add or "Create"), not in the editor
     ...(serving && serving > 0 ? { serving } : {}), // the usual amount of a weight food (g or ml)
@@ -197,10 +202,12 @@ export function normalizeFoodSettings(raw) {
   const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   const kcal = readNum(r.kcal, 10000, 1);
   const protein = readNum(r.protein, 1000, 1);
+  const packsOff = Array.isArray(r.packsOff) ? PACK_IDS.filter((p) => r.packsOff.includes(p)) : [];
   return {
     enabled: r.enabled === true, proteinOnly: r.proteinOnly === true,
     kcal: kcal == null || kcal === undefined ? null : Math.round(kcal),
     protein: protein == null || protein === undefined ? null : Math.round(protein),
+    ...(packsOff.length ? { packsOff } : {}), // 1.24: food packs turned off (all on when left out)
   };
 }
 
@@ -407,24 +414,45 @@ export const groupBySection = (entries) => SECTIONS.map((section) => {
 });
 
 /**
- * Every food you can pick: your own, then the starter foods (your saved copy of one wins over how it shipped).
- * Hidden ones are included, flagged; visibleFoods() leaves them out.
+ * Your foods: the ones you saved, made or used (1.24: a pack food is copied in when you log, edit, add or hide it;
+ * the packs themselves are searched where they are, foodpacks.js). Hidden ones are included, flagged; visibleFoods()
+ * leaves them out. A starter food you used in 1.23 has no carbs or fat: while its numbers are still the shipped ones,
+ * it shows the carbs and fat 1.24 gives it (your saved copy is not changed).
  */
-export function foodList(stored) {
-  const mine = new Map((stored ?? []).map((f) => [f.id, f]));
-  const own = (stored ?? []).filter((f) => !STARTER_IDS.has(f.id));
-  return [...own, ...STARTER_FOODS.map((f) => mine.get(f.id) ?? { ...f })];
+export function myFoods(stored) {
+  const ship = new Map(STARTER_FOODS.map((f) => [f.id, f]));
+  return (stored ?? []).map((f) => {
+    const s = ship.get(f.id);
+    if (!s || f.carbs != null || f.fat != null || f.kcal !== s.kcal || f.protein !== s.protein || f.unit !== s.unit) return f;
+    return { ...f, carbs: s.carbs, fat: s.fat };
+  });
 }
 export const visibleFoods = (list) => list.filter((f) => !f.hidden);
 
-/** "Reset starter foods": they go back to how they shipped (and show again). How often you used one is kept. */
-export function resetStarters(stored) {
-  const ship = new Map(STARTER_FOODS.map((f) => [f.id, f]));
+/**
+ * "Reset pack foods": your copies of pack foods go back to the pack's numbers and show again; how often you used one
+ * (and the amount you last logged) is kept. A copy made only by hiding it, never used, goes. Your own foods stay.
+ *   pack: id → the pack food (the catalog's byId; the starter foods are always known)
+ */
+export function resetPackFoods(stored, pack = new Map()) {
+  const ship = (id) => pack.get(id) ?? STARTER_FOODS.find((f) => f.id === id) ?? null;
   return (stored ?? []).flatMap((f) => {
-    if (!ship.has(f.id)) return [f];
-    if (!f.uses && !f.lastQty) return [];
-    return [normalizeIngredient({ ...ship.get(f.id), uses: f.uses, lastUsed: f.lastUsed, lastQty: f.lastQty })];
+    const s = ship(f.id);
+    if (!s) return [f];
+    if (f.hidden && !f.uses && !f.lastQty) return [];
+    return [normalizeIngredient({ ...s, uses: f.uses, lastUsed: f.lastUsed, lastQty: f.lastQty, createdAt: f.createdAt })];
   });
+}
+/** Your copies of pack foods that differ from the pack (name, unit or numbers), and the ones hidden. */
+export function packFoodChanges(stored, pack = new Map()) {
+  let edited = 0; let hidden = 0;
+  for (const f of stored ?? []) {
+    const s = pack.get(f.id) ?? STARTER_FOODS.find((x) => x.id === f.id);
+    if (!s) continue;
+    if (f.hidden) { hidden++; continue; }
+    if (['name', 'unit', 'kcal', 'protein', 'serving'].some((k) => (f[k] ?? null) !== (s[k] ?? null)) || ['carbs', 'fat'].some((k) => f[k] != null && f[k] !== s[k])) edited++;
+  }
+  return { edited, hidden };
 }
 
 /** Weight foods (unit g or ml) take an amount in grams; anything else counts units in half steps. */
@@ -434,8 +462,16 @@ export const baseQty = (f) => f.serving ?? (isWeightUnit(f.unit) ? 100 : 1);
 /** What a new log starts at: the amount you logged last time, else one usual amount. */
 export const defaultQty = (f) => f.lastQty ?? baseQty(f);
 export const qtyStep = (f) => (isWeightUnit(f.unit) ? 10 : 0.5);
-/** ½, 1, 1½ and 2 usual amounts. */
-export const qtyPresets = (f) => [0.5, 1, 1.5, 2].map((m) => r2(m * baseQty(f)));
+/** 1.24: a dish from a food pack comes in portions: Small, Regular and Large (0.75, 1 and 1.5). */
+export const isPortionFood = (f) => DISH_PACKS.has(f?.pack) && !f.starter && !isWeightUnit(f.unit);
+/** ½, 1, 1½ and 2 usual amounts (a dish: Small, Regular, Large). */
+export const qtyPresets = (f) => (isPortionFood(f) ? PORTIONS.map((p) => p.qty) : [0.5, 1, 1.5, 2].map((m) => r2(m * baseQty(f))));
+/** The presets with their labels: "Small" … for a dish, "½" … for units, "100 g" … for weight foods. → [{ qty, label }] */
+export function qtyChoices(f) {
+  if (isPortionFood(f)) return PORTIONS.map((p) => ({ ...p }));
+  const half = { 0.5: '½', 1: '1', 1.5: '1½', 2: '2' };
+  return [0.5, 1, 1.5, 2].map((m) => { const qty = r2(m * baseQty(f)); return { qty, label: isWeightUnit(f.unit) ? fmt1(qty) : half[m] }; });
+}
 const fmt1 = (n) => Number(n ?? 0).toLocaleString('en', { maximumFractionDigits: 1 });
 const fmt0 = (n) => Number(n ?? 0).toLocaleString('en', { maximumFractionDigits: 0 });
 /** "150 g", "2 roti", "1.5 servings". */
@@ -445,10 +481,11 @@ export function qtyText(qty, unit) {
   if (!u || u === 'serving') return `${fmt1(qty)} ${qty === 1 ? 'serving' : 'servings'}`;
   return `${fmt1(qty)} ${u}`;
 }
-/** "100 g = 265 kcal, 18 g protein", "1 egg = 78 kcal, 6 g protein". */
-export function perText(f, { proteinOnly = false } = {}) {
+/** "100 g = 265 kcal, 18 g protein", "1 egg = 78 kcal, 6 g protein" (1.24: then carbs and fat, when known). */
+export function perText(f, { proteinOnly = false, macros = false } = {}) {
   const k = isWeightUnit(f.unit) ? 100 : 1;
-  const parts = [proteinOnly ? null : `${fmt0(f.kcal * k)} kcal`, f.protein != null ? `${fmt1(f.protein * k)} g protein` : null].filter(Boolean);
+  const parts = [proteinOnly ? null : `${fmt0(f.kcal * k)} kcal`, f.protein != null ? `${fmt1(f.protein * k)} g protein` : null,
+    macros && f.carbs != null ? `${fmt1(f.carbs * k)} g carbs` : null, macros && f.fat != null ? `${fmt1(f.fat * k)} g fat` : null].filter(Boolean);
   return `${isWeightUnit(f.unit) ? `100 ${String(f.unit).trim().toLowerCase()}` : `1 ${f.unit || 'serving'}`} = ${parts.join(', ') || 'no numbers'}`;
 }
 

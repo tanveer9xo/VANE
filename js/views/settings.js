@@ -248,7 +248,11 @@ export function renderSettings(root, section) {
     updateBtn,
     h('p', { class: 'fine credit' }, 'Exercise library: ',
       h('a', { href: 'https://github.com/yuhonas/free-exercise-db', target: '_blank', rel: 'noopener noreferrer' }, 'free-exercise-db'),
-      ' by yuhonas, public domain (Unlicense). Icons: Tabler Icons (MIT). Font: Plus Jakarta Sans (SIL OFL).'));
+      ' by yuhonas, public domain (Unlicense). Icons: Tabler Icons (MIT). Font: Plus Jakarta Sans (SIL OFL).'),
+    // 1.24: the Basic ingredients food pack
+    h('p', { class: 'fine credit', id: 'about-usda' }, 'Basic ingredients food pack: ',
+      h('a', { href: 'https://fdc.nal.usda.gov/', target: '_blank', rel: 'noopener noreferrer' }, 'USDA FoodData Central'),
+      ' (SR Legacy, April 2018), public domain (CC0 1.0). Indian and American and global dishes: typical values written for VANE, approximate.'));
 
   // ---- weekly sets per muscle (body map targets) ----
   const groupInput = (id, value, placeholder, label, onSave) => h('input', {

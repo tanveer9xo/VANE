@@ -1,0 +1,16 @@
+basic.json (the "Basic ingredients" food pack) holds numbers from USDA FoodData Central, SR Legacy (April 2018):
+https://fdc.nal.usda.gov/ (download: https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_sr_legacy_food_csv_2018-04.zip)
+
+From the FoodData Central API Guide (https://fdc.nal.usda.gov/api-guide, "Licensing"), checked December 2026:
+  "USDA FoodData Central data are in the public domain and they are not copyrighted."
+  "They are published under CC0 1.0 Universal (CC0 1.0)" (https://creativecommons.org/publicdomain/zero/1.0/)
+  "No permission is needed for their use, but we request that users list FoodData Central as the source of the data"
+
+Credit: U.S. Department of Agriculture, Agricultural Research Service. FoodData Central (SR Legacy, April 2018).
+fdc.nal.usda.gov.
+
+Each row keeps its FoodData Central id (fdcId). The food names are VANE's own short names. Numbers are per 100 g,
+rounded (kcal to 1, grams to 0.1). Built by tools/foodpacks/build.mjs from tools/foodpacks/basic.txt.
+
+indian.json and global.json are not from USDA or any other database: rounded typical values written for VANE,
+approximate.

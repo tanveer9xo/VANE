@@ -23,8 +23,10 @@ import { setVolumeFactor } from './stats.js';
 import {
   DEFAULT_FOOD, normalizeFoodSettings, normalizeFoodLog, normalizeMeals, normalizeIngredients, normalizeEntry, normalizeMeal,
   normalizeIngredient, foodTargets, markUsed, copyEntries, FOOD_LIMITS,
-  foodList, visibleFoods, resetStarters, foodEntry, markFoodUsed, autoFood, relogEntry, mealEntry, mealFromAdded, quickEntry,
+  myFoods, visibleFoods, resetPackFoods as resetPackFoodsIn, packFoodChanges, foodEntry, markFoodUsed, autoFood, relogEntry, mealEntry, mealFromAdded, quickEntry,
 } from './food.js';
+import { loadCatalog, packFoods } from './foodpacks.js';
+import { STARTER_FOODS } from './starterfoods.js';
 import { liftById } from './programs.js';
 import { syncProgram, patchSession, startFollowing, stopFollowing } from './follow.js';
 import { DEFAULT_NUTRITION, normalizeNutrition, normalizeIntake, targets as nutritionTargets, isMinor } from './nutrition.js';
@@ -658,12 +660,31 @@ export async function markMealUsed(id) {
   const m = state.meals.find((x) => x.id === id);
   if (m) await saveMeal(markUsed(m));
 }
-// ---- 1.23: foods (saved ingredients + the starter foods laid over them) and one-tap logging with an exact Undo ----
-/** Every food, starter foods included (hidden ones flagged). */
-export const foods = () => foodList(state.foodIngredients);
-/** The foods you can pick (hidden ones left out). */
+// ---- 1.23: foods and one-tap logging with an exact Undo; 1.24: the food packs (foodpacks.js) ----
+/** Your foods (saved, made or used; hidden ones flagged). */
+export const foods = () => myFoods(state.foodIngredients);
+/** Your foods you can pick (hidden ones left out). */
 export const pickableFoods = () => visibleFoods(foods());
-export const findFood = (id) => foods().find((f) => f.id === id) ?? null;
+let catalog = null;
+/** The food packs, once loaded (null before). */
+export const catalogNow = () => catalog;
+/** Load the food packs (once; precached, so offline too). → the catalog */
+export async function loadPacks() { catalog = await loadCatalog(); return catalog; }
+/** The packs turned off in Settings → Food log. */
+export const packsOff = () => foodSettings().packsOff ?? [];
+/** Turn a pack on or off. Foods already in your Foods stay either way. */
+export async function setPackOn(pack, on) {
+  const off = new Set(packsOff());
+  if (on) off.delete(pack); else off.add(pack);
+  await saveFoodSettings({ packsOff: [...off] });
+}
+/** Ids of pack foods you have a copy of (shown as yours, or hidden): never shown again from the pack. */
+export const copiedIds = () => new Set(state.foodIngredients.map((f) => f.id));
+/** The pack foods you can pick now (packs that are on, without the ones you have a copy of). */
+export const pickablePackFoods = (opts = {}) => packFoods(catalog ?? { items: STARTER_FOODS }, { packsOff: packsOff(), skip: copiedIds(), ...opts });
+/** A food by id: yours first, else the pack food (the starter foods are known before the packs load). */
+export const findFood = (id) => foods().find((f) => f.id === id) ?? catalog?.byId.get(id) ?? STARTER_FOODS.find((f) => f.id === id) ?? null;
+export const isMine = (id) => state.foodIngredients.some((f) => f.id === id && !f.hidden);
 /** Put one stored food record back exactly as it was (null = not stored: a starter food as shipped, or none). */
 async function putFoodRecord(id, rec) {
   const rest = state.foodIngredients.filter((x) => x.id !== id);
@@ -717,7 +738,7 @@ export function relog(date, entry, section, servings = entry.servings) {
  * is two taps. → { entry, food, created, undo }
  */
 export async function quickLog(date, values, section) {
-  const auto = autoFood(values, foods());
+  const auto = autoFood(values, [...foods(), ...pickablePackFoods()]);
   const entry = normalizeEntry({ ...quickEntry(values), section, ...(auto ? { foodId: auto.food.id } : {}) });
   if (!auto) return { ...(await logWith(date, entry)), food: null, created: false };
   const prev = storedFood(auto.food.id);
@@ -732,7 +753,7 @@ export async function saveAddedAsMeal(entries, title) {
   await saveMeal(m);
   return m;
 }
-/** Hide a food from Foods and search (a starter food keeps its place for "Reset starter foods"). → Undo */
+/** Hide a food from Foods and search (a pack food: a hidden copy, so it stays out of search). → Undo */
 export async function hideFood(id) {
   const f = findFood(id);
   if (!f) return null;
@@ -740,13 +761,27 @@ export async function hideFood(id) {
   await saveIngredient({ ...f, hidden: true });
   return () => putFoodRecord(id, prev);
 }
-/** Starter foods back to how they shipped, hidden ones shown again (your own foods and use counts stay). */
-export async function resetStarterFoods() {
-  state.foodIngredients = resetStarters(state.foodIngredients);
+/** "Add to my foods" (the star): a pack food copied into your Foods as it is, not logged. → Undo */
+export async function addToMyFoods(food) {
+  const prev = storedFood(food.id);
+  await saveIngredient({ ...food, hidden: false });
+  return () => putFoodRecord(food.id, prev);
+}
+/** "Remove from my foods": your copy of a pack food goes (the pack food shows in the pack again). → Undo */
+export async function removeFromMyFoods(id) {
+  const prev = storedFood(id);
+  if (!prev) return null;
+  await putFoodRecord(id, null);
+  return () => putFoodRecord(id, prev);
+}
+/** Pack foods back to the pack's numbers, hidden ones shown again (your own foods and use counts stay). */
+export async function resetPackFoods() {
+  const cat = await loadPacks();
+  state.foodIngredients = resetPackFoodsIn(state.foodIngredients, cat.byId);
   await db.setMeta('foodIngredients', state.foodIngredients);
 }
-export const hiddenStarterCount = () => foods().filter((f) => f.starter && f.hidden).length;
-export const changedStarterCount = () => state.foodIngredients.filter((f) => f.starter).length;
+/** { edited, hidden }: your copies of pack foods changed from the pack, and the ones hidden. */
+export const packChanges = () => packFoodChanges(state.foodIngredients, catalog?.byId ?? new Map());
 
 export async function saveIngredient(ing) {
   const i = normalizeIngredient(ing);

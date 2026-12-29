@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   SECTIONS, sectionAt, sectionOf, groupBySection, isWeightUnit, baseQty, defaultQty, qtyPresets, qtyStep, qtyText, perText,
-  foodList, visibleFoods, resetStarters, foodEntry, markFoodUsed, autoFood, mealFromAdded, suggestMealTitle, recentItems, relogEntry,
+  myFoods, visibleFoods, resetPackFoods, packFoodChanges, foodEntry, markFoodUsed, autoFood, mealFromAdded, suggestMealTitle, recentItems, relogEntry,
   frequentItems, weekStrip, weekCaption, chartDays, weightAvgSeries, kcalLeft, normalizeIngredient, normalizeEntry, normalizeFoodLog,
   normalizeIngredients, quickEntry, mealEntry, normalizeMeal, entryTotals, dayTotals, mealTotals, searchFood, FOOD_LIMITS,
 } from '../js/food.js';
@@ -61,24 +61,35 @@ test('starter foods: about 50 everyday foods, sensible numbers, each with a unit
   assert.deepEqual([STARTER_FOODS.find((f) => f.id === 's-soya').serving, STARTER_FOODS.find((f) => f.id === 's-milk').serving, STARTER_FOODS.find((f) => f.id === 's-oats').serving], [30, 250, 40]);
 });
 
-test('starter foods are laid over your own: edit (your copy wins), hide, reset; a fresh install shows them all', () => {
-  const fresh = foodList([]);
-  assert.equal(fresh.length, STARTER_FOODS.length, 'nothing saved: every starter food is there');
-  assert.ok(fresh.every((f) => f.starter === true));
+test('1.24: your foods are the ones you saved or used (starter foods live in the packs); edit, hide, reset', () => {
+  assert.deepEqual(myFoods([]), [], 'nothing saved: no foods of your own (the starter foods are in the packs, foodpacks.js)');
   const mine = normalizeIngredient({ ...STARTER_FOODS[0], kcal: 80, name: 'Egg (large)' });
   const hidden = normalizeIngredient({ ...STARTER_FOODS[1], hidden: true });
   const stored = [mine, hidden, egg];
-  const list = foodList(stored);
-  assert.equal(list.length, STARTER_FOODS.length + 1, 'starters once each, plus your own');
-  assert.deepEqual(list.find((f) => f.id === 's-egg').kcal, 80, 'your edit wins');
+  const list = myFoods(stored);
+  assert.equal(list.length, 3);
+  assert.deepEqual([mine.starter, mine.pack], [true, 'basic'], 'a copy of a starter food knows it is one, and its pack');
+  assert.equal(list.find((f) => f.id === 's-egg').kcal, 80, 'your edit is your copy');
   assert.equal(visibleFoods(list).some((f) => f.id === 's-egg-white'), false, 'hidden ones are left out');
   assert.equal(visibleFoods(list).some((f) => f.id === 'i-egg'), true);
-  // Reset: starter foods go back to how they shipped (shown again); your own foods stay; how often you used one stays.
+  assert.deepEqual(packFoodChanges(stored), { edited: 1, hidden: 1 });
+  // Reset: pack foods go back to how they shipped (shown again); your own foods stay; how often you used one stays;
+  // a copy made only by hiding it goes.
   const used = normalizeIngredient({ ...STARTER_FOODS[3], kcal: 1, uses: 4, lastUsed: 9, lastQty: 3 });
-  const after = resetStarters([...stored, used]);
-  assert.deepEqual(after.map((f) => f.id), ['i-egg', 's-roti']);
-  assert.deepEqual([after[1].kcal, after[1].uses, after[1].lastQty, after[1].hidden], [STARTER_FOODS[3].kcal, 4, 3, undefined]);
-  assert.equal(foodList(after).find((f) => f.id === 's-egg').kcal, 78);
+  const after = resetPackFoods([...stored, used]);
+  assert.deepEqual(after.map((f) => f.id), ['s-egg', 'i-egg', 's-roti']);
+  assert.deepEqual([after[2].kcal, after[2].uses, after[2].lastQty, after[2].hidden], [STARTER_FOODS[3].kcal, 4, 3, undefined]);
+  assert.equal(after.find((f) => f.id === 's-egg').kcal, 78);
+  assert.deepEqual(packFoodChanges(after), { edited: 0, hidden: 0 });
+});
+
+test('1.24: a starter food used in 1.23 (no carbs or fat) shows the carbs and fat it ships with now, while unchanged', () => {
+  const roti = STARTER_FOODS.find((f) => f.id === 's-roti');
+  const old = normalizeIngredient({ ...roti, carbs: null, fat: null, uses: 3, lastQty: 2 }); // as 1.23 saved it
+  assert.deepEqual([old.carbs, old.fat], [null, null], 'the saved copy is not changed');
+  assert.deepEqual(myFoods([old]).map((f) => [f.carbs, f.fat]), [[18, 3]]);
+  const edited = normalizeIngredient({ ...old, kcal: 130 });
+  assert.deepEqual(myFoods([edited]).map((f) => [f.carbs, f.fat]), [[null, null]], 'edited: your numbers stay as you typed them');
 });
 
 test('quantities: unit foods step by halves, weight foods take grams; the last amount is remembered', () => {
@@ -93,7 +104,7 @@ test('quantities: unit foods step by halves, weight foods take grams; the last a
   assert.deepEqual(qtyPresets(STARTER_FOODS.find((f) => f.id === 's-milk')), [125, 250, 375, 500]);
   const e = foodEntry(paneer, 150, { section: 'lunch', id: 'e-p', now: 5 });
   assert.deepEqual([e.name, e.kcal, e.protein, e.servings, e.foodId, e.section], ['Paneer', 397.5, 27, 1, 's-paneer', 'lunch']);
-  assert.deepEqual(e.ingredients, [{ name: 'Paneer', qty: 150, unit: 'g', kcal: 397.5, protein: 27, carbs: null, fat: null }]);
+  assert.deepEqual(e.ingredients, [{ name: 'Paneer', qty: 150, unit: 'g', kcal: 397.5, protein: 27, carbs: 1.8, fat: 31.2 }]);
   const used = markFoodUsed(paneer, 150, 77);
   assert.deepEqual([used.uses, used.lastUsed, used.lastQty, used.starter], [1, 77, 150, true]);
   assert.equal(defaultQty(used), 150, 'next time it starts at 150 g');
@@ -109,15 +120,15 @@ test('quantities: unit foods step by halves, weight foods take grams; the last a
 });
 
 test('auto-save: a named quick add becomes a saved food (found in Foods next time); no name, no food; no duplicates', () => {
-  const r = autoFood({ name: 'Paneer tikka', kcal: 320, protein: 22, carbs: null, fat: null }, foodList([]), { id: 'i-pt', now: 9 });
+  const r = autoFood({ name: 'Paneer tikka', kcal: 320, protein: 22, carbs: null, fat: null }, STARTER_FOODS, { id: 'i-pt', now: 9 });
   assert.equal(r.created, true);
   assert.deepEqual([r.food.id, r.food.name, r.food.unit, r.food.kcal, r.food.protein, r.food.auto], ['i-pt', 'Paneer tikka', 'serving', 320, 22, true]);
-  assert.deepEqual(searchFood([], visibleFoods(foodList([r.food])), 'tikka').ingredients.map((f) => f.id), ['i-pt'], 'found in Foods');
+  assert.deepEqual(searchFood([], visibleFoods(myFoods([r.food])), 'tikka').ingredients.map((f) => f.id), ['i-pt'], 'found in Foods');
   assert.equal(autoFood({ name: '', kcal: 100 }, [], {}), null, 'no name: nothing saved');
   // The same name again: no second food. An auto-saved one takes the newest numbers; one you made or a starter is left as it is.
   const again = autoFood({ name: ' paneer TIKKA ', kcal: 300, protein: 20 }, [r.food], { id: 'i-2' });
   assert.deepEqual([again.created, again.updated, again.food.id, again.food.kcal], [false, true, 'i-pt', 300]);
-  const starter = autoFood({ name: 'roti', kcal: 150, protein: 4 }, foodList([]), { id: 'i-3' });
+  const starter = autoFood({ name: 'roti', kcal: 150, protein: 4 }, STARTER_FOODS, { id: 'i-3' });
   assert.deepEqual([starter.created, starter.updated, starter.food.id, starter.food.kcal], [false, false, 's-roti', 110]);
   // Logged from it: the food's id is on the entry, so Recent and Frequent can find it.
   const e = foodEntry(r.food, 1, { id: 'e-1', now: 1, section: 'dinner' });
@@ -133,7 +144,7 @@ test('“Save these as a meal”: the items added in one go become a meal, named
   const m = mealFromAdded(added, 'Breakfast', { id: 'm-1', now: 10 });
   assert.deepEqual([m.id, m.title, m.uses, m.lastUsed], ['m-1', 'Breakfast', 1, 10]);
   assert.deepEqual(m.ingredients.map((l) => [l.name, l.qty, l.unit, l.kcal]), [['Egg (boiled)', 2, 'egg', 156], ['Roti', 2, 'roti', 220], ['Chai', 1.5, 'serving', 105]]);
-  assert.deepEqual(mealTotals(m), { kcal: 481, protein: 21, carbs: null, fat: null });
+  assert.deepEqual(mealTotals(m), { kcal: 481, protein: 21, carbs: 37.2, fat: 16.6 });
   assert.equal(entryTotals(mealEntry(m, { id: 'e-x' })).kcal, dayTotals(added).kcal, 'one tap next time logs the same');
   assert.equal(suggestMealTitle('breakfast', []), 'Breakfast');
   assert.equal(suggestMealTitle('breakfast', [m]), 'Breakfast (2)');

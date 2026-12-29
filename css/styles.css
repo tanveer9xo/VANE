@@ -1424,6 +1424,12 @@ html[data-framed] body { display: none !important; }
 .pick-name { font-weight: 700; overflow-wrap: anywhere; }
 .pick-sub { font-size: 0.8125rem; color: var(--sec); font-weight: 600; overflow-wrap: anywhere; }
 .pick-add { width: 44px; height: 44px; flex: none; border: 0; border-radius: var(--r-pill); background: var(--food-tint); color: var(--text); display: grid; place-items: center; cursor: pointer; }
+/* 1.24: food packs. The pack's name as a small label after the food's name; the pack filter on the Foods tab. */
+.pick-pack { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: var(--r-pill); background: var(--well); color: var(--sec); font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.02em; vertical-align: 1px; white-space: nowrap; }
+.pick-detail-name .pick-pack { font-size: 0.75rem; vertical-align: 3px; }
+.pick-packs { margin: 0; }
+.pick-packs .seg-btn { min-height: 44px; padding: 0 8px; }
+#ip-list .pick-pack { font-weight: 700; }
 .pick-create { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 16px; background: var(--well); }
 .pick-create .food-num { background: var(--card); }
 .pick-detail { display: flex; flex-direction: column; gap: 12px; }

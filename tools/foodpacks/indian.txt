@@ -1,0 +1,182 @@
+# Indian dishes (VANE 1.24). Rounded typical values written for VANE, not taken from any database.
+# Numbers are for ONE regular portion of the unit; Small, Regular and Large are 0.75, 1 and 1.5 portions.
+# A katori is a small bowl, about 150 to 180 g of a cooked dish.
+# slug | name | unit | kcal | protein g | carbs g | fat g | extra search words (comma separated)
+## Breads
+phulka | Phulka (no ghee) | phulka | 70 | 2.5 | 14 | 0.5 | roti, chapati
+roti-ghee | Roti with ghee | roti | 145 | 3 | 18 | 6.5 | chapati, phulka
+tandoori-roti | Tandoori roti | roti | 120 | 4 | 23 | 1.2 |
+naan | Naan (plain) | naan | 260 | 8 | 45 | 5 |
+butter-naan | Butter naan | naan | 330 | 8 | 48 | 11.5 |
+garlic-naan | Garlic naan | naan | 300 | 8 | 46 | 9 | lahsun
+missi-roti | Missi roti | roti | 150 | 5.5 | 22 | 4.5 | besan
+makki-roti | Makki di roti | roti | 180 | 3.5 | 26 | 7 | corn, maize
+bajra-roti | Bajra roti | roti | 120 | 3.5 | 21 | 2.5 | millet, bhakri
+jowar-roti | Jowar bhakri | bhakri | 110 | 3.5 | 22 | 1 | sorghum, roti
+ragi-roti | Ragi roti | roti | 115 | 3 | 22 | 1.5 | finger millet, nachni
+gobi-paratha | Gobi paratha | paratha | 280 | 6.5 | 37 | 12 | cauliflower
+paneer-paratha | Paneer paratha | paratha | 330 | 12 | 34 | 16 |
+methi-paratha | Methi paratha | paratha | 240 | 5.5 | 31 | 10.5 | fenugreek
+laccha-paratha | Laccha paratha | paratha | 300 | 5.5 | 36 | 15 | lachha
+egg-paratha | Egg paratha | paratha | 350 | 12 | 32 | 19 | anda paratha
+puri | Puri | puri | 100 | 1.8 | 11 | 5.5 | poori
+bhatura | Bhatura | bhatura | 300 | 6 | 38 | 14 | bhature
+kulcha | Amritsari kulcha | kulcha | 320 | 7 | 44 | 13 |
+thepla | Thepla | thepla | 120 | 3 | 15 | 5.5 | methi
+appam | Appam | appam | 120 | 2 | 22 | 2.5 |
+puttu | Puttu | serving | 240 | 4.5 | 48 | 3 |
+## Dals and curries
+dal-tadka | Dal tadka | katori | 180 | 9 | 22 | 6.5 | toor, arhar, yellow dal
+dal-makhani | Dal makhani | katori | 280 | 11 | 26 | 15 | maa ki dal, urad
+dal-fry | Dal fry | katori | 170 | 8.5 | 22 | 5.5 | toor, arhar
+moong-dal | Moong dal | katori | 140 | 9 | 20 | 3 | yellow dal
+masoor-dal | Masoor dal | katori | 150 | 9.5 | 21 | 3.5 | red lentils
+chana-dal | Chana dal | katori | 190 | 10 | 26 | 5 | bengal gram
+panchmel-dal | Panchmel dal | katori | 170 | 9 | 23 | 4.5 | mixed dal
+kadhi | Kadhi pakora | katori | 220 | 7 | 18 | 13.5 | besan, curd curry
+rasam | Rasam | katori | 60 | 2 | 9 | 1.8 | saaru
+lobia | Lobia curry | katori | 190 | 10 | 27 | 4.5 | black-eyed peas, chawli
+rajma-chawal | Rajma chawal | plate | 450 | 14 | 75 | 9.5 | kidney beans rice
+chole-bhature | Chole bhature | plate | 850 | 22 | 100 | 40 | chhole bhature
+soya-curry | Soya chunks curry | katori | 220 | 18 | 14 | 10 | nutrela, meal maker
+dal-baati | Dal baati | plate | 750 | 20 | 82 | 37 | churma
+litti-chokha | Litti chokha | plate | 500 | 14 | 70 | 18 | sattu
+## Paneer and vegetables
+paneer-butter-masala | Paneer butter masala | katori | 400 | 16 | 14 | 31 | paneer makhani
+kadai-paneer | Kadai paneer | katori | 320 | 15 | 12 | 24 | karahi
+shahi-paneer | Shahi paneer | katori | 380 | 15 | 13 | 30 |
+matar-paneer | Matar paneer | katori | 290 | 14 | 16 | 19 | mutter, peas
+paneer-bhurji | Paneer bhurji | katori | 300 | 18 | 8 | 22 | scrambled
+paneer-tikka | Paneer tikka | plate | 300 | 20 | 8 | 21 | tandoori
+chilli-paneer | Chilli paneer | plate | 380 | 16 | 22 | 25 | chili, indo chinese
+aloo-gobi | Aloo gobi | katori | 180 | 4 | 20 | 9.5 |
+aloo-matar | Aloo matar | katori | 190 | 5 | 24 | 8.5 | peas
+jeera-aloo | Jeera aloo | katori | 210 | 3 | 28 | 10 | cumin
+dum-aloo | Dum aloo | katori | 250 | 4 | 28 | 14 |
+bhindi-masala | Bhindi masala | katori | 160 | 3.5 | 13 | 11 |
+baingan-bharta | Baingan bharta | katori | 150 | 3.5 | 13 | 9.5 |
+mix-veg | Mixed vegetable curry | katori | 170 | 4 | 16 | 10 | mix veg, sabzi
+malai-kofta | Malai kofta | katori | 420 | 9 | 24 | 32 |
+sarson-saag | Sarson ka saag | katori | 180 | 5 | 11 | 13 | mustard greens
+lauki | Lauki sabzi | katori | 90 | 2 | 9 | 5 | bottle gourd, dudhi, ghiya
+patta-gobi | Cabbage sabzi | katori | 110 | 2.5 | 10 | 6.5 | patta gobi, bandh gobi
+matar-mushroom | Matar mushroom | katori | 170 | 6 | 12 | 11 | peas
+veg-kurma | Vegetable kurma | katori | 220 | 5 | 16 | 15 | korma
+avial | Avial | katori | 180 | 3.5 | 12 | 13 |
+poriyal | Beans poriyal | katori | 110 | 3 | 10 | 6.5 | thoran, green beans
+raita | Raita | katori | 90 | 4 | 6 | 5.5 | boondi, cucumber
+## Chicken, egg, mutton and fish
+butter-chicken | Butter chicken | katori | 400 | 28 | 12 | 27 | murgh makhani
+chicken-tikka-masala | Chicken tikka masala | katori | 360 | 28 | 12 | 22 |
+chicken-tikka | Chicken tikka | plate | 280 | 38 | 5 | 12 | tandoori
+tandoori-chicken | Tandoori chicken (leg) | piece | 260 | 30 | 4 | 14 |
+kadai-chicken | Kadai chicken | katori | 300 | 25 | 9 | 18 | karahi
+chicken-korma | Chicken korma | katori | 380 | 26 | 12 | 25.5 | kurma
+chicken-65 | Chicken 65 | plate | 400 | 30 | 18 | 23 |
+chilli-chicken | Chilli chicken | plate | 420 | 28 | 25 | 23 | chili, indo chinese
+chicken-keema | Chicken keema | katori | 300 | 26 | 8 | 18.5 | mince
+chicken-stew | Kerala chicken stew | katori | 280 | 22 | 10 | 17 | ishtu
+seekh-kebab | Seekh kebab | plate | 300 | 24 | 4 | 21 | kabab
+shami-kebab | Shami kebab | piece | 130 | 9 | 5 | 8 | kabab
+mutton-curry | Mutton curry | katori | 340 | 26 | 8 | 23 | goat
+rogan-josh | Mutton rogan josh | katori | 360 | 27 | 9 | 24 | goat, lamb
+keema-matar | Keema matar | katori | 330 | 22 | 12 | 21.5 | mince, mutton
+egg-curry | Egg curry | katori | 280 | 14 | 10 | 20.5 | anda curry
+egg-bhurji | Egg bhurji | katori | 220 | 13 | 5 | 16.5 | anda bhurji, scrambled eggs
+masala-omelette | Masala omelette | omelette | 220 | 13 | 4 | 17 | omelet
+fish-curry | Fish curry | katori | 250 | 22 | 7 | 15 | machli, meen
+fish-fry | Fish fry | piece | 220 | 20 | 8 | 12 | machli, tawa
+fish-tikka | Fish tikka | plate | 250 | 32 | 5 | 11 | tandoori
+prawn-curry | Prawn curry | katori | 240 | 20 | 8 | 14.5 | jhinga, shrimp
+## Rice
+jeera-rice | Jeera rice | katori | 230 | 4 | 40 | 6 | cumin
+veg-pulao | Vegetable pulao | plate | 350 | 7 | 55 | 11.5 | pulav
+veg-biryani | Vegetable biryani | plate | 420 | 9 | 62 | 15 |
+mutton-biryani | Mutton biryani | plate | 600 | 28 | 62 | 26 | goat
+egg-biryani | Egg biryani | plate | 480 | 18 | 62 | 18 | anda
+curd-rice | Curd rice | katori | 220 | 6 | 32 | 7.5 | thayir sadam, dahi chawal
+lemon-rice | Lemon rice | katori | 250 | 4 | 40 | 8.5 | chitranna
+tamarind-rice | Tamarind rice | katori | 280 | 4.5 | 44 | 10 | puliyogare, puliodarai
+bisi-bele-bath | Bisi bele bath | katori | 280 | 8 | 42 | 9 |
+pongal | Ven pongal | katori | 280 | 8 | 36 | 11.5 | khara pongal
+## South Indian
+rava-dosa | Rava dosa | dosa | 200 | 4 | 26 | 9 | sooji
+mysore-masala-dosa | Mysore masala dosa | dosa | 380 | 7 | 48 | 18 |
+ghee-roast-dosa | Ghee roast dosa | dosa | 260 | 4 | 30 | 14 |
+neer-dosa | Neer dosa | dosa | 90 | 1.5 | 18 | 1 |
+cheese-dosa | Cheese dosa | dosa | 330 | 11 | 34 | 16.5 |
+pesarattu | Pesarattu | dosa | 180 | 9 | 24 | 5.5 | moong dosa
+uttapam | Onion uttapam | uttapam | 220 | 5.5 | 34 | 7 | uthappam
+medu-vada | Medu vada | vada | 140 | 4 | 13 | 8 | vadai
+rava-idli | Rava idli | idli | 90 | 2.5 | 13 | 3 | sooji
+idli-sambar | Idli sambar (2 idli) | plate | 220 | 9 | 40 | 3 |
+vada-sambar | Vada sambar (2 vada) | plate | 390 | 13 | 41 | 19 | medu vada
+coconut-chutney | Coconut chutney | serving | 70 | 1 | 3 | 6.3 | nariyal
+tomato-chutney | Tomato chutney | serving | 40 | 0.6 | 5 | 2 |
+mint-chutney | Mint chutney | serving | 15 | 0.6 | 2.5 | 0.3 | pudina, green chutney
+south-meals | South Indian meals | plate | 750 | 20 | 125 | 18 | sapad, rice sambar rasam
+## Thali and plates
+veg-thali | Vegetarian thali | thali | 900 | 25 | 120 | 33 | meal
+nonveg-thali | Non-vegetarian thali | thali | 1050 | 45 | 115 | 43 | meal
+puri-bhaji | Puri bhaji | plate | 500 | 9 | 58 | 26 | poori, aloo
+pav-bhaji | Pav bhaji | plate | 550 | 13 | 75 | 22 |
+misal-pav | Misal pav | plate | 500 | 17 | 62 | 20 | usal
+dalia | Dalia (savoury) | katori | 180 | 6 | 30 | 4 | broken wheat, porridge
+sabudana-khichdi | Sabudana khichdi | katori | 330 | 4.5 | 52 | 11.5 | sago, tapioca
+instant-noodles | Instant masala noodles | packet | 350 | 7 | 47 | 15 |
+## Snacks and street food
+vada-pav | Vada pav | vada pav | 300 | 7 | 42 | 11.5 | wada pav
+pakora | Onion pakora | plate | 300 | 7 | 30 | 17 | pakoda, bhaji, bhajiya
+aloo-tikki | Aloo tikki | tikki | 150 | 2.5 | 20 | 7 | cutlet
+dhokla | Dhokla | plate | 240 | 10 | 36 | 6.5 | khaman
+kachori | Kachori | kachori | 190 | 4 | 20 | 10.5 |
+pani-puri | Pani puri | plate | 220 | 4.5 | 34 | 7.5 | golgappa, puchka, gol gappe
+bhel-puri | Bhel puri | plate | 280 | 6.5 | 42 | 9.5 |
+sev-puri | Sev puri | plate | 330 | 6.5 | 38 | 17 |
+papdi-chaat | Papdi chaat | plate | 320 | 8 | 40 | 14 | dahi puri
+samosa-chaat | Samosa chaat | plate | 450 | 11 | 52 | 22 |
+sprouts-chaat | Sprouts chaat | katori | 120 | 7 | 18 | 2 | moong
+chicken-roll | Chicken kathi roll | roll | 450 | 22 | 45 | 20 | frankie, wrap
+paneer-roll | Paneer kathi roll | roll | 480 | 18 | 46 | 25 | frankie, wrap
+veg-momos | Veg momos (steamed) | plate | 250 | 7 | 40 | 6.5 | dumplings
+chicken-momos | Chicken momos (steamed) | plate | 300 | 17 | 34 | 10 | dumplings
+hakka-noodles | Veg hakka noodles | plate | 420 | 9 | 58 | 16.5 | chow mein, chowmein, indo chinese
+gobi-manchurian | Gobi manchurian | plate | 350 | 6 | 35 | 21 | cauliflower, indo chinese
+bread-pakora | Bread pakora | piece | 250 | 6 | 28 | 12.5 | pakoda
+sabudana-vada | Sabudana vada | vada | 150 | 2 | 20 | 7 | sago
+hara-bhara-kabab | Hara bhara kabab | piece | 70 | 2 | 8 | 3.5 | kebab
+murukku | Murukku | serving | 160 | 3 | 17 | 9 | chakli
+namkeen | Namkeen mixture | serving | 160 | 4 | 14 | 10 | bhujia, chivda
+khakhra | Khakhra | khakhra | 60 | 2 | 9 | 1.8 |
+papad-roasted | Papad (roasted) | papad | 35 | 2.5 | 6 | 0.3 | papadum, appalam
+papad-fried | Papad (fried) | papad | 75 | 2.5 | 6 | 4.5 | papadum, appalam
+pickle | Pickle (achar) | tbsp | 30 | 0.2 | 1 | 2.9 | achaar
+## Sweets
+gulab-jamun | Gulab jamun | piece | 150 | 2 | 23 | 5.5 |
+rasgulla | Rasgulla | piece | 125 | 2.5 | 26 | 1 | rasogolla
+jalebi | Jalebi | serving | 300 | 2 | 46 | 12.5 |
+kheer | Rice kheer | katori | 260 | 7 | 38 | 8.5 | payesh, rice pudding
+gajar-halwa | Gajar halwa | katori | 330 | 5 | 42 | 16 | carrot halwa
+sooji-halwa | Sooji halwa | katori | 380 | 4 | 50 | 18 | rava sheera, kesari
+moong-halwa | Moong dal halwa | katori | 450 | 9 | 46 | 26 |
+besan-ladoo | Besan ladoo | ladoo | 180 | 3 | 18 | 11 | laddu
+motichoor-ladoo | Motichoor ladoo | ladoo | 170 | 2 | 24 | 7.5 | laddu, boondi
+kaju-katli | Kaju katli | piece | 60 | 1 | 7 | 3 | kaju barfi, cashew
+barfi | Milk barfi | piece | 130 | 3 | 18 | 5 | burfi
+peda | Peda | piece | 100 | 2.5 | 14 | 4 | pedha
+rasmalai | Rasmalai | piece | 180 | 5 | 20 | 9 |
+shrikhand | Shrikhand | katori | 280 | 8 | 40 | 9.5 |
+kulfi | Kulfi | kulfi | 220 | 5 | 24 | 11.5 |
+payasam | Semiya payasam | katori | 250 | 6 | 38 | 8 | vermicelli kheer, seviyan
+mysore-pak | Mysore pak | piece | 190 | 1.5 | 14 | 14.5 |
+jaggery | Jaggery (gur) | piece | 38 | 0 | 9.5 | 0 | gud, sugar
+## Drinks
+chai-no-sugar | Chai without sugar | cup | 40 | 2 | 3.5 | 2 | tea
+filter-coffee | Filter coffee | cup | 90 | 3 | 11 | 3.5 | kaapi
+sweet-lassi | Sweet lassi | glass | 260 | 8 | 40 | 7.5 |
+salted-lassi | Salted lassi | glass | 140 | 7.5 | 10 | 7.5 | namkeen lassi
+mango-lassi | Mango lassi | glass | 300 | 8 | 50 | 7.5 |
+nimbu-pani | Nimbu pani | glass | 80 | 0.2 | 20 | 0 | shikanji, lemonade
+badam-milk | Badam milk | glass | 250 | 9 | 28 | 11 | almond
+haldi-doodh | Haldi doodh | glass | 160 | 8 | 13 | 8 | turmeric milk, golden milk
+sugarcane-juice | Sugarcane juice | glass | 180 | 0.4 | 45 | 0.2 | ganne ka ras

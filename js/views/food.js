@@ -4,7 +4,7 @@
 import { h, icon, toast, confirmDialog } from '../ui.js';
 import * as store from '../store.js';
 import { foodRows, FOOD_CSV_HEADER } from '../food.js';
-import { STARTER_FOODS } from '../starterfoods.js';
+import { PACKS, USDA_CREDIT } from '../foodpacks.js';
 import { csvField } from '../csv.js';
 import { todayISO, formatDayTitle, relativeDay } from '../dates.js';
 
@@ -17,6 +17,16 @@ const po = () => store.foodSettings().proteinOnly;
 /** "420 kcal · 32 g protein" (protein only: "32 g protein"). */
 export function totalsText(t, proteinOnly = po()) {
   return [proteinOnly ? null : (t.kcal == null ? null : kcalText(t.kcal)), t.protein != null ? `${g(t.protein)} protein` : null].filter(Boolean).join(' · ') || 'No numbers';
+}
+
+/**
+ * 1.24: every number a food row shows: "180 kcal · P 9 g · C 22 g · F 6.5 g" (a dash for one that isn't known; no kcal
+ * in protein-only mode).
+ */
+export function macroText(t, proteinOnly = po()) {
+  // Each number stays with its letter and unit (no-break spaces), so a narrow row wraps only between them.
+  const m = (k, v) => `${k}\u00A0${v == null ? '–' : `${one.format(v)}\u00A0g`}`;
+  return [proteinOnly ? null : `${int.format(t.kcal ?? 0)}\u00A0kcal`, m('P', t.protein), m('C', t.carbs), m('F', t.fat)].filter(Boolean).join(' · ');
 }
 
 /**
@@ -58,11 +68,10 @@ export { dayLabel, int, one, g, kcalText, po };
 /** Section label for a time-based default: "Breakfast". */
 export { SECTION_LABELS } from '../food.js';
 
-function starterState() {
-  const hidden = store.hiddenStarterCount();
-  const edited = store.changedStarterCount() - hidden;
-  if (!hidden && edited <= 0) return 'All as they shipped.';
-  return [edited > 0 ? `${edited} edited or used` : null, hidden ? `${hidden} hidden` : null].filter(Boolean).join(', ') + '.';
+function packState() {
+  const { edited, hidden } = store.packChanges();
+  if (!hidden && !edited) return 'Pack foods are as they shipped.';
+  return [edited ? `${edited} edited` : null, hidden ? `${hidden} hidden` : null].filter(Boolean).join(', ') + '.';
 }
 
 /** Settings row summary. */
@@ -76,6 +85,8 @@ export function foodSummary() {
 export function renderFoodSettings(root) {
   const view = h('div', { class: 'view food-settings-view' });
   root.append(view);
+  let cat = store.catalogNow();
+  if (!cat) store.loadPacks().then((c) => { cat = c; if (view.isConnected) draw(); }, () => {});
   function draw() {
     const f = store.foodSettings();
     const est = store.nutritionEstimate();
@@ -113,20 +124,25 @@ export function renderFoodSettings(root) {
         override('fs-protein', 'Protein', 'g a day', f.protein, est ? `${est.protein.lo}–${est.protein.hi}` : '–', 1000),
         tg.floorNote ? h('p', { class: 'fine food-floor', id: 'fs-floor' }, icon('info'), ' ', tg.floorNote) : null,
         h('p', { class: 'fine' }, 'A guide, not a rule: some days are higher, some lower, and the weekly pattern matters more. If you have a health condition, check with a doctor before changing how you eat.')) : null,
-      f.enabled ? h('section', { class: 'card', 'aria-labelledby': 'fs-sf-h', id: 'fs-starters' },
-        h('h2', { id: 'fs-sf-h' }, 'Starter foods'),
-        h('p', { class: 'fine' }, `${int.format(STARTER_FOODS.length)} everyday foods (egg, roti, dal, paneer, rice and more) are ready to pick, so you never start from zero. Their numbers are approximate: edit any of them to match yours, or hide the ones you never eat.`),
-        h('p', { class: 'fine', id: 'fs-sf-state' }, starterState()),
-        store.changedStarterCount() ? h('button', {
-          class: 'btn block', type: 'button', id: 'fs-reset-starters',
+      f.enabled ? h('section', { class: 'card', 'aria-labelledby': 'fs-sf-h', id: 'fs-packs' },
+        h('h2', { id: 'fs-sf-h' }, 'Food packs'),
+        h('p', { class: 'fine' }, 'Ready-made foods to search and log in two taps. They stay in the app, not in your data: a food is copied into your foods only when you log it, edit it or add it. Turning a pack off takes it out of search; foods already in your foods stay.'),
+        PACKS.map((p) => {
+          const n = cat?.counts[p.id];
+          return sw(`fs-pack-${p.id}`, p.name, `${n ? `${int.format(n)} foods. ` : ''}${p.about}`, !(f.packsOff ?? []).includes(p.id), async (e) => { await store.setPackOn(p.id, e.target.checked); draw(); });
+        }),
+        h('p', { class: 'fine' }, 'Dishes and starter foods are rounded typical values, approximate: edit any of them to match yours. ', USDA_CREDIT),
+        h('p', { class: 'fine', id: 'fs-sf-state' }, packState()),
+        store.packChanges().edited || store.packChanges().hidden ? h('button', {
+          class: 'btn block', type: 'button', id: 'fs-reset-packs',
           onclick: async () => {
-            const ok = await confirmDialog({ title: 'Reset starter foods?', message: 'Every starter food goes back to its original numbers, and hidden ones show again. Your own foods, saved meals and everything you logged stay as they are.', confirmLabel: 'Reset' });
+            const ok = await confirmDialog({ title: 'Reset pack foods?', message: 'Every pack food you edited goes back to the pack’s numbers, and hidden ones show again. Your own foods, saved meals and everything you logged stay as they are.', confirmLabel: 'Reset' });
             if (!ok) return;
-            await store.resetStarterFoods();
+            await store.resetPackFoods();
             draw();
-            toast('Starter foods reset');
+            toast('Pack foods reset');
           },
-        }, icon('reset'), 'Reset starter foods') : null) : null,
+        }, icon('reset'), 'Reset pack foods') : null) : null,
       f.enabled ? h('section', { class: 'card', 'aria-labelledby': 'fs-x-h' },
         h('h2', { id: 'fs-x-h' }, 'Your food data'),
         h('p', { class: 'fine' }, 'Saved meals, ingredients and every entry are in the JSON backup (Settings → Backup). This file is one row per entry, for a spreadsheet.'),

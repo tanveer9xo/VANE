@@ -1,0 +1,119 @@
+# American and global dishes (VANE 1.24). Rounded typical values written for VANE, not taken from any database.
+# No brand names. Numbers are for ONE regular portion of the unit; Small, Regular and Large are 0.75, 1 and 1.5 portions.
+# slug | name | unit | kcal | protein g | carbs g | fat g | extra search words (comma separated)
+## Burgers and sandwiches
+hamburger | Hamburger | burger | 450 | 24 | 38 | 22 |
+cheeseburger | Cheeseburger | burger | 520 | 28 | 40 | 27 |
+double-cheeseburger | Double cheeseburger | burger | 750 | 42 | 42 | 45 |
+chicken-burger | Fried chicken burger | burger | 550 | 25 | 50 | 27 | sandwich
+veggie-burger | Veggie burger | burger | 420 | 15 | 50 | 17 | vegetarian
+grilled-chicken-sandwich | Grilled chicken sandwich | sandwich | 400 | 32 | 40 | 12 |
+hot-dog | Hot dog in a bun | hot dog | 300 | 11 | 24 | 18 | frankfurter
+blt | BLT sandwich | sandwich | 450 | 15 | 32 | 29 | bacon lettuce tomato
+club-sandwich | Club sandwich | sandwich | 600 | 32 | 45 | 32 |
+turkey-sandwich | Turkey sandwich | sandwich | 380 | 25 | 40 | 12.5 |
+tuna-sandwich | Tuna sandwich | sandwich | 420 | 22 | 36 | 20 |
+grilled-cheese | Grilled cheese sandwich | sandwich | 420 | 15 | 32 | 26 | toastie
+egg-sandwich | Egg sandwich | sandwich | 320 | 15 | 30 | 15 |
+pbj | Peanut butter and jelly sandwich | sandwich | 380 | 13 | 48 | 16 | pb&j, jam
+turkey-sub | Turkey sub (6 inch) | sub | 300 | 20 | 46 | 4 | hoagie
+chicken-wrap | Chicken wrap | wrap | 500 | 30 | 45 | 22 |
+falafel-wrap | Falafel wrap | wrap | 550 | 17 | 65 | 25 |
+shawarma | Chicken shawarma | wrap | 550 | 32 | 45 | 26 | shwarma
+gyro | Gyro | wrap | 600 | 28 | 50 | 32 | gyros, pita
+## Fries and sides
+fries | French fries (medium) | portion | 340 | 4 | 44 | 16.5 | chips
+onion-rings | Onion rings | portion | 400 | 5 | 45 | 22 |
+mashed-gravy | Mashed potatoes with gravy | cup | 240 | 4.5 | 34 | 9.5 |
+coleslaw | Coleslaw | cup | 190 | 1.5 | 15 | 14 |
+potato-salad | Potato salad | cup | 360 | 7 | 28 | 24 |
+garlic-bread | Garlic bread | slice | 150 | 3.5 | 17 | 7.5 |
+## Pizza
+pizza-cheese | Cheese pizza | slice | 280 | 12 | 33 | 10.5 |
+pizza-pepperoni | Pepperoni pizza | slice | 310 | 13 | 33 | 13.5 |
+pizza-veggie | Veggie pizza | slice | 260 | 11 | 34 | 9 | vegetable
+pizza-margherita | Margherita pizza (thin crust) | slice | 200 | 8.5 | 24 | 8 |
+pizza-chicken | Chicken pizza | slice | 290 | 15 | 32 | 11 | bbq
+## Mexican
+chicken-burrito | Chicken burrito | burrito | 700 | 38 | 80 | 24 |
+bean-burrito | Bean and cheese burrito | burrito | 550 | 20 | 70 | 20 |
+burrito-bowl | Chicken burrito bowl | bowl | 650 | 40 | 70 | 22 |
+beef-taco | Beef taco | taco | 210 | 10 | 15 | 12 |
+chicken-taco | Chicken taco | taco | 180 | 12 | 15 | 8 |
+quesadilla | Chicken quesadilla | quesadilla | 530 | 32 | 38 | 28 |
+nachos | Nachos with cheese | plate | 550 | 14 | 55 | 31 |
+guacamole | Guacamole | serving | 100 | 1.2 | 5.5 | 9 | avocado dip
+## Pasta
+spaghetti-bolognese | Spaghetti bolognese | plate | 600 | 30 | 75 | 19 | meat sauce
+spaghetti-marinara | Spaghetti marinara | plate | 450 | 14 | 80 | 8 | tomato
+fettuccine-alfredo | Fettuccine alfredo | plate | 800 | 22 | 80 | 43 |
+pesto-pasta | Pasta with pesto | plate | 600 | 16 | 70 | 28 |
+lasagna | Lasagna | piece | 400 | 22 | 32 | 20 | lasagne
+mac-cheese | Mac and cheese | cup | 450 | 18 | 48 | 20 | macaroni
+## Breakfast
+pancakes | Pancakes with syrup (3) | serving | 520 | 12 | 90 | 12 | hotcakes
+waffle | Waffle with syrup | waffle | 400 | 8 | 60 | 14 |
+french-toast | French toast (2 slices) | serving | 360 | 13 | 40 | 16 |
+bagel-cream-cheese | Bagel with cream cheese | bagel | 380 | 12 | 56 | 11 |
+avocado-toast | Avocado toast | slice | 250 | 6 | 24 | 15 |
+eggs-benedict | Eggs benedict | serving | 700 | 30 | 35 | 48 |
+breakfast-burrito | Breakfast burrito | burrito | 550 | 25 | 45 | 29 |
+bacon-eggs | Bacon and eggs | plate | 450 | 25 | 2 | 38 | fry up
+overnight-oats | Overnight oats | jar | 350 | 14 | 50 | 10 | oatmeal
+yogurt-granola | Yogurt with granola | bowl | 350 | 14 | 48 | 11 | parfait
+cereal-milk | Cereal with milk | bowl | 250 | 9 | 42 | 5 | cornflakes
+## Asian
+california-roll | California roll (8 pieces) | roll | 260 | 9 | 38 | 7.5 | sushi, maki
+spicy-tuna-roll | Spicy tuna roll (8 pieces) | roll | 300 | 13 | 38 | 10 | sushi, maki
+salmon-nigiri | Salmon nigiri (2 pieces) | serving | 120 | 7 | 16 | 2.5 | sushi
+egg-fried-rice | Egg fried rice | plate | 520 | 13 | 75 | 18 |
+chicken-fried-rice | Chicken fried rice | plate | 600 | 25 | 75 | 21 |
+chow-mein | Chicken chow mein | plate | 550 | 25 | 60 | 22 | noodles, chowmein
+pad-thai | Chicken pad thai | plate | 650 | 28 | 80 | 23 | noodles
+ramen | Pork ramen | bowl | 550 | 25 | 65 | 20 | noodles, soup
+pho | Beef pho | bowl | 450 | 30 | 60 | 9 | noodles, soup
+teriyaki-chicken | Teriyaki chicken with rice | plate | 600 | 35 | 80 | 15 |
+sweet-sour-chicken | Sweet and sour chicken | plate | 450 | 20 | 50 | 18 |
+kung-pao | Kung pao chicken | plate | 450 | 30 | 20 | 28 |
+spring-rolls | Spring rolls (2, fried) | serving | 200 | 4 | 24 | 10 | egg rolls
+dumplings | Pork dumplings (6, steamed) | serving | 300 | 15 | 32 | 12 | gyoza, potstickers, dim sum
+green-curry | Thai green curry with chicken | bowl | 450 | 25 | 12 | 34 |
+bibimbap | Bibimbap | bowl | 600 | 25 | 85 | 17 |
+poke-bowl | Salmon poke bowl | bowl | 600 | 30 | 70 | 22 |
+## Salads and bowls
+caesar-salad | Caesar salad | bowl | 350 | 8 | 15 | 29 |
+chicken-caesar | Chicken caesar salad | bowl | 480 | 35 | 15 | 31 |
+greek-salad | Greek salad | bowl | 250 | 6 | 12 | 20 | feta
+cobb-salad | Cobb salad | bowl | 550 | 35 | 12 | 40 |
+garden-salad | Garden salad with dressing | bowl | 150 | 3 | 12 | 10 | side salad
+quinoa-bowl | Quinoa bowl | bowl | 500 | 18 | 60 | 20 | grain bowl, buddha bowl
+tuna-salad | Tuna salad | cup | 380 | 30 | 8 | 25 | tuna mayo
+hummus-pita | Hummus with pita | plate | 400 | 13 | 52 | 16 |
+## Mains and soups
+fried-chicken | Fried chicken (2 pieces) | serving | 550 | 40 | 18 | 35 |
+chicken-tenders | Chicken tenders (4) | serving | 450 | 30 | 25 | 25 | strips, nuggets
+chicken-wings | Buffalo wings (6) | serving | 480 | 36 | 4 | 35 | chicken wings
+grilled-chicken-veg | Grilled chicken with vegetables | plate | 400 | 45 | 15 | 17 |
+steak-potatoes | Steak with potatoes | plate | 750 | 50 | 45 | 40 |
+fish-chips | Fish and chips | plate | 850 | 35 | 85 | 40 |
+salmon-rice | Grilled salmon with rice | plate | 600 | 38 | 55 | 25 |
+meatballs | Meatballs in tomato sauce (5) | serving | 400 | 22 | 15 | 28 |
+chili | Chili con carne | bowl | 350 | 25 | 28 | 15 |
+beef-stew | Beef stew | bowl | 380 | 28 | 25 | 18 |
+shepherds-pie | Shepherd's pie | serving | 450 | 22 | 35 | 24 | cottage pie
+chicken-soup | Chicken noodle soup | bowl | 180 | 12 | 20 | 5 |
+tomato-soup | Cream of tomato soup | bowl | 200 | 5 | 25 | 9 |
+clam-chowder | Clam chowder | bowl | 350 | 12 | 25 | 22 |
+## Desserts and drinks
+cookie | Chocolate chip cookie (large) | cookie | 220 | 2.5 | 30 | 10.5 | biscuit
+bakery-brownie | Brownie (bakery) | piece | 350 | 4 | 48 | 17 |
+cinnamon-roll | Cinnamon roll | roll | 450 | 7 | 65 | 18 | bun
+sundae | Ice cream sundae | sundae | 380 | 7 | 50 | 17 |
+chocolate-shake | Chocolate milkshake | glass | 550 | 13 | 80 | 20 | shake
+vanilla-shake | Vanilla milkshake | glass | 520 | 12 | 75 | 19 | shake
+protein-shake | Protein shake (whey with milk) | shaker | 280 | 33 | 20 | 7.5 | shake
+fruit-smoothie | Fruit smoothie | glass | 250 | 5 | 55 | 1.5 |
+pb-banana-smoothie | Peanut butter banana smoothie | glass | 400 | 15 | 55 | 14 | shake
+latte | Latte (whole milk) | cup | 190 | 10 | 15 | 10 | coffee
+cappuccino | Cappuccino | cup | 120 | 6.5 | 10 | 6 | coffee
+iced-mocha | Iced mocha | cup | 350 | 10 | 45 | 14 | coffee

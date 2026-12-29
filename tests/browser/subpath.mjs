@@ -121,6 +121,16 @@ check((await ev(`document.querySelectorAll('#pick-foods .pick-row').length`)) >=
 await ev(`document.querySelector('[data-pick-add="f:s-egg"]').click(); true`);
 await sleep(400);
 check(/1 added/.test(await ev(`document.querySelector('#pick-sum')?.textContent ?? ''`)), 'offline: one tap adds a food');
+// 1.24: the food packs load offline from the cache, under /VANE/, and search finds them.
+check(await ev(`fetch('data/foods/basic.json').then((r) => r.json()).then((p) => p.rows.length > 550)`), 'offline: the Basic ingredients pack loads (data/foods/basic.json)');
+await ev(`(()=>{ const s = document.querySelector('#pick-search'); s.value = 'palak paneer'; s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+await sleep(300);
+const offlinePack = await ev(`import('./js/store.js').then(async (m) => { const c = await m.loadPacks(); return [c.counts.indian, c.counts.global, c.counts.basic, [...document.querySelectorAll('#pick-body .pick-row .pick-title')].map((t) => t.textContent)]; })`);
+check(offlinePack[0] > 100 && offlinePack[1] > 70 && offlinePack[2] > 550, `offline under /VANE/: all three packs load (${offlinePack.slice(0, 3).join(', ')})`);
+await ev(`(()=>{ const s = document.querySelector('#pick-search'); s.value = 'palak'; s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+await sleep(300);
+const offlineRows = await ev(`[...document.querySelectorAll('#pick-body .pick-row')].map((r) => [r.querySelector('.pick-title').textContent, r.querySelector('.pick-pack')?.textContent ?? ''])`);
+check(offlineRows.some(([n, p]) => p === 'Indian' && /Palak paneer/.test(n)) && offlineRows.some(([n, p]) => p === 'Basic' && /Spinach/.test(n)), `offline under /VANE/: pack search works (${offlineRows.slice(0, 3).map((r) => r[0]).join(', ')})`);
 await ev(`document.querySelector('#pick-done').click(); true`);
 await sleep(400);
 await ev(`location.hash = '#/progress/~food'; true`);
