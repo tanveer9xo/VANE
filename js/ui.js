@@ -231,3 +231,28 @@ export async function confirmDialog({ title, message, confirmLabel = 'OK', dange
   });
   return v === 'ok';
 }
+
+// ---- 1.25.0: motion ----
+export const prefersReducedMotion = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+const counted = new Set();
+/**
+ * Count a hero number up from 0, once per app session for each `key` (its first view), ~0.65 s, eased. The element's
+ * own text is the real value the whole time (screen readers and copy see it); the moving figure is drawn from a data
+ * attribute by CSS (.counting::after). Nothing under reduced motion. → el
+ */
+export function countUp(el, value, fmt, key) {
+  if (!(value > 0) || counted.has(key) || prefersReducedMotion()) { counted.add(key); return el; }
+  counted.add(key);
+  el.classList.add('counting');
+  el.dataset.count = fmt(0);
+  const t0 = performance.now();
+  const D = 650;
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / D);
+    if (k < 1) { el.dataset.count = fmt(value * (1 - (1 - k) ** 3)); requestAnimationFrame(step); return; }
+    el.classList.remove('counting');
+    delete el.dataset.count;
+  };
+  requestAnimationFrame(step);
+  return el;
+}

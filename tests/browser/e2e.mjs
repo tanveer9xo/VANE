@@ -257,7 +257,8 @@ check(await ev(`!!document.querySelector('.cal-day[href="#/day/2026-11-18"] .cal
 check(await ev(`getComputedStyle(document.querySelector('.cal-day[href="#/day/2026-11-16"] .plate')).color === 'rgb(224, 88, 78)'`), 'Push plate uses the Push plate colour');
 check((await text('.today-actions .btn.block')).trim() === 'Start today’s Upper', `CTA: "${(await text('.today-actions .btn.block')).trim()}"`);
 check(await ev(`!!document.querySelector('.wd.today') && document.querySelector('.wd.today').tagName === 'A'`), 'week strip day is a link; today has a ring');
-check(await ev(`!document.querySelector('.legend-d').open`) && (await exists('.legend-d summary')), 'legend collapsed behind “Key”');
+// 1.25.0: a one-line legend under the grid instead of a lone "Key" heading.
+check(!(await exists('.legend-d')) && J(await ev(`[...document.querySelectorAll('#cal-legend li')].map(l => l.textContent)`)) === J(['Done', 'Planned', 'Missed', 'Break']) && (await ev(`document.querySelector('#cal-legend .cal-legend-list').getBoundingClientRect().height`)) < 40 && (await exists('#cal-legend a[href="#/plan"]')), 'a one-line legend (Done, Planned, Missed, Break) and Edit plan; no “Key” heading');
 check(await ev(`[...document.querySelectorAll('.month-stats dt')].map(d=>d.textContent).join('|')`) === 'Workouts|Consistency|Streak', 'month summary: workouts, consistency, streak');
 check((await ev(`document.querySelectorAll('.month-stats dd')[2].firstChild.textContent`)) === '1', 'streak: Wed done, Thu break skipped, Tue missed ends it → 1');
 check((await ev(`document.querySelectorAll('.month-stats dd')[1].firstChild.textContent`)) === '90%'
@@ -3594,12 +3595,13 @@ check(externalRequests.length === 0, `no network calls outside the app${external
   const mt = await store('m.macroTargetsNow()');
   check(mt.fat === Math.round(Math.max(tgt.kcal * 0.25 / 9, 0.6 * 82)) && mt.carbs === Math.round((tgt.kcal - tgt.protein.lo * 4 - Math.max(tgt.kcal * 0.25 / 9, 0.6 * 82) * 9) / 4) && new RegExp(` / ${kf(mt.carbs)} g$`).test(await ev(`document.querySelector('#food-carbs .food-mcard-v').textContent`)),
     `carbs and fat targets derived from calories: ${mt.carbs} g carbs, ${mt.fat} g fat`);
-  // 1.23.1: no coloured block: the header is a normal card (the same surface as every other card), drawn in the indigo accent.
+  // 1.23.1: no coloured block; 1.25.0: the summary is the screen's hero card (the navy/indigo gradient), the other cards
+  // flat on the card surface; the ring and the protein bar stay in the indigo accent.
   check(await ev(`(()=>{ const band = document.querySelector('#food-band'); const other = document.querySelector('#food-strip'); const cs = getComputedStyle(band);
     const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim().toLowerCase();
     const hex = (c) => '#' + c.match(/\\d+/g).slice(0, 3).map((n) => Number(n).toString(16).padStart(2, '0')).join('');
-    return band.classList.contains('card') && cs.backgroundColor === getComputedStyle(other).backgroundColor && hex(getComputedStyle(band.querySelector('.ring-arc')).stroke) === accent
-      && hex(getComputedStyle(document.querySelector('#food-protein .food-mbar-fill')).backgroundColor) === accent; })()`), 'the summary is a plain card on the card surface; ring and protein bar in the indigo accent');
+    return band.classList.contains('card') && band.classList.contains('hero') && /gradient/.test(cs.backgroundImage) && getComputedStyle(other).backgroundImage === 'none' && hex(getComputedStyle(band.querySelector('.ring-arc')).stroke) === accent
+      && hex(getComputedStyle(document.querySelector('#food-protein .food-mbar-fill')).backgroundColor) === accent; })()`), 'the summary is the hero card (gradient), the other cards flat; ring and protein bar in the indigo accent');
   check(await ev(`(()=>{ const blk = getComputedStyle(document.documentElement).getPropertyValue('--accent-block').trim().toLowerCase(); const c = getComputedStyle(document.querySelector('#food-fab')).backgroundColor.match(/\\d+/g).slice(0, 3).map((n) => Number(n).toString(16).padStart(2, '0')).join(''); return '#' + c === blk; })()`), 'the floating + is indigo (the accent block)');
   taps = 0;
   await tap('#food-target', 500);
@@ -4244,6 +4246,139 @@ check(externalRequests.length === 0, `no network calls outside the app${external
   await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
   await log(`await m.setDayEntries('2026-11-18', []); await m.setDayEntries('2026-11-19', [])`);
   await setDay(saved);
+}
+
+// ---------------- 1.25.0: the visual pass (hero cards, card levels, the calm month, stat tiles, the review, charts, the current set, the nav) ----------------
+{
+  await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+  await ev(`import('./js/timer.js').then(t => { t.stopRest(); return true; })`);
+  const small44 = (root) => ev(`[...document.querySelectorAll(${J(`${root} button, ${root} a[href], ${root} input, ${root} summary, ${root} select`)})].filter(b => b.offsetParent && getComputedStyle(b).visibility !== 'hidden' && b.getBoundingClientRect().height < 44 && !b.closest('.sr-only')).map(b => b.id || b.getAttribute('aria-label') || b.textContent.trim().slice(0, 30))`);
+  const px = (sel, prop) => ev(`parseFloat(getComputedStyle(document.querySelector(${J(sel)}))[${J(prop)}])`);
+  await go('#/plan'); await go('#/'); await sleep(900);
+  // Card levels: the review is the hero (gradient, 24 px corners); other cards flat with a hairline and 16 px corners.
+  check(await ev(`(()=>{ const hero = document.querySelector('.review-card'); const cs = getComputedStyle(hero); const std = getComputedStyle(document.querySelector('.cal-month'));
+    return hero.classList.contains('hero') && /gradient/.test(cs.backgroundImage) && cs.borderTopLeftRadius === '24px' && std.backgroundImage === 'none' && std.borderTopLeftRadius === '16px' && /inset/.test(std.boxShadow); })()`), 'card levels: the review is the hero card (gradient, 24 px); standard cards flat with a hairline (16 px)');
+  check((await ev(`document.querySelectorAll('.view .card.hero').length`)) === 1, 'one hero card on the screen');
+  const lead = await ev(`(()=>{ const n = document.querySelector('.review .review-item:first-child .num'); const cs = getComputedStyle(n); return [parseFloat(cs.fontSize), Number(cs.fontWeight), parseFloat(cs.letterSpacing)]; })()`);
+  check(lead[0] >= 40 && lead[0] <= 48 && lead[1] >= 600 && lead[1] < 700 && lead[2] < 0, `the hero number: ${lead[0]} px, semibold, tight tracking`);
+  // The week strip: today dominant (the strongest fill, the tallest pill), the other days quieter.
+  check(await ev(`(()=>{ const t = document.querySelector('.wd.today'); const others = [...document.querySelectorAll('.wd:not(.today)')]; const th = t.getBoundingClientRect().height;
+    return others.every(o => o.getBoundingClientRect().height < th) && getComputedStyle(t).backgroundColor !== getComputedStyle(others[0]).backgroundColor; })()`), 'week strip: today is the tallest pill, in the session colour');
+  // The month: one small dot a day, no icons; the type's name only under today; every day still says it in full.
+  // Five separate checks, each with its numbers. The expected dots come from the days that have a plan in the data.
+  const mg = await ev(`Promise.all([import('./js/store.js'), import('./js/plan.js'), import('./js/dates.js')]).then(([m, p, d]) => {
+    const today = d.todayISO();
+    const days = [...document.querySelectorAll('.cal-day:not(.out)')];
+    const statusOf = (a) => { const iso = a.getAttribute('href').slice('#/day/'.length); const ses = m.getSession(iso); return p.dayStatus(iso, ses && !m.isEmpty(ses) ? ses : null, m.state.schedule, today).state; };
+    const planned = days.filter((a) => statusOf(a) !== 'none');
+    const per = days.map((a) => a.querySelectorAll('.plate').length);
+    const shownLabels = days.filter((a) => { const l = a.querySelector('.plate-label'); return l && l.getClientRects().length; });
+    const icons = days.flatMap((a) => [...a.querySelectorAll('svg, .cal-cardio, .cal-body, .icon')]).filter((e) => e.getClientRects().length && e.getBoundingClientRect().width > 0);
+    const todayCell = days.find((a) => a.classList.contains('today'));
+    return {
+      days: days.length, expected: planned.length, found: per.reduce((n, x) => n + x, 0),
+      maxPerDay: Math.max(0, ...per), plannedNoDot: planned.filter((a) => !a.querySelector('.plate')).length, unplannedDot: days.filter((a) => !planned.includes(a) && a.querySelector('.plate')).length,
+      icons: icons.length, iconKinds: [...new Set(icons.map((e) => e.getAttribute('class')))].slice(0, 4), maxDot: Math.max(0, ...days.flatMap((a) => [...a.querySelectorAll('.plate')].map((x) => Math.round(x.getBoundingClientRect().width * 10) / 10))),
+      labels: shownLabels.length, labelOnToday: shownLabels.every((a) => a.classList.contains('today')), todayPlanned: !!todayCell && planned.includes(todayCell), todayState: todayCell ? statusOf(todayCell) : null,
+      ariaMissing: days.filter((a) => (a.getAttribute('aria-label') ?? '').length < 10).length,
+    };
+  })`);
+  check(mg.found === mg.expected, `month grid: dots found ${mg.found}, expected ${mg.expected} (the days with a plan, of ${mg.days})`);
+  check(mg.maxPerDay <= 1 && mg.plannedNoDot === 0 && mg.unplannedDot === 0, `month grid: dots per day at most ${mg.maxPerDay}; planned days without a dot ${mg.plannedNoDot}; unplanned days with one ${mg.unplannedDot}`);
+  check(mg.icons === 0 && mg.maxDot <= 8.5, `month grid: icons drawn in the cells ${mg.icons}${mg.icons ? ` (${J(mg.iconKinds)})` : ''}; largest dot ${mg.maxDot} px`);
+  check(mg.labels === (mg.todayPlanned ? 1 : 0) && mg.labelOnToday, `month grid: names shown ${mg.labels} (today ${mg.todayState}${mg.todayPlanned ? ', planned: its name only' : ', nothing planned: none'})`);
+  check(mg.ariaMissing === 0, `month grid: days missing their full aria-label ${mg.ariaMissing} of ${mg.days}`);
+  check(await ev(`(()=>{ const s = (sel) => getComputedStyle(document.querySelector(sel)); const done = document.querySelector('.cal-day.s-done .plate'); const pl = document.querySelector('.cal-day.s-planned .plate');
+    return getComputedStyle(done).backgroundColor !== 'rgba(0, 0, 0, 0)' && (!pl || /inset/.test(getComputedStyle(pl).boxShadow)); })()`), 'the dot’s shape is the state (filled done, ring planned), not colour alone');
+  // Stat tiles: one row; each with a chip (a ring for consistency, a flame for the streak), value, label; deltas say an arrow and a number.
+  check(await ev(`(()=>{ const t = [...document.querySelectorAll('.month-stats .stat-tile')]; const top = t.map(x => Math.round(x.getBoundingClientRect().top));
+    return t.length === 3 && new Set(top).size === 1 && t.every(x => x.querySelector('.tile-chip')) && !!t[1].querySelector('.ring-chip svg') && !!t[2].querySelector('.flame-chip')
+      && [...document.querySelectorAll('.month-stats .delta-chip')].every(c => c.querySelector('svg') && /\\d/.test(c.textContent) && c.getAttribute('aria-label')); })()`), 'stat tiles: one row; chip, ring and flame; every delta an arrow plus a number (and words for screen readers)');
+  check(await ev(`[...document.querySelectorAll('.month-stats .stat-tile')].every(t => { const r = t.getBoundingClientRect(); const used = [...t.children].reduce((n, c) => n + c.getBoundingClientRect().height, 0); return used / r.height > 0.5; })`), 'no stat tile is mostly empty');
+  // The review: segmented week, the lead figure, tiles (sessions ring, PRs, bodyweight), the insight below the stats, tidy PR rows.
+  check(J(await ev(`[...document.querySelectorAll('.review-seg .seg-btn')].map(b => b.textContent)`)) === J(['This week', 'Last week']), 'the review: This week / Last week');
+  check(await ev(`(()=>{ const stats = document.querySelector('.review').getBoundingClientRect(); const head = document.querySelector('.review-headline'); return !head || head.getBoundingClientRect().top >= stats.bottom; })()`), 'the insight sits below the stats (never on their labels)');
+  check(await ev(`(()=>{ const items = [...document.querySelectorAll('.review .review-item')]; for (const it of items) { const kids = [...it.children].map(c => c.getBoundingClientRect()); for (let i = 1; i < kids.length; i++) if (kids[i].top < kids[i - 1].bottom - 1) return false; } return true; })()`), 'no text collides inside the review stats');
+  check(await exists('.review [data-stat="sessions"] .review-ring svg') && (await exists('.review [data-stat="prs"] .trophy-chip')), 'sessions as a ring, PRs with a trophy chip');
+  const prs = await ev(`[...document.querySelectorAll('#review-prs .pr-row')].map(r => [r.querySelector('.pr-row-name').textContent, r.querySelector('.pr-row-val').textContent, r.querySelector('.pr-delta').textContent])`);
+  check(prs.length >= 1 && prs.length <= 3 && prs.every(([n, v, d]) => n && /(est\. 1RM|reps)$/.test(v) && /^\+[\d.]+$/.test(d)), `PR rows: name, “… est. 1RM”, “+…” (${J(prs[0])})`);
+  if (await exists('#review-more')) {
+    const total = Number((await text('#review-more')).match(/\d+/)[0]);
+    await click('#review-more'); await sleep(200);
+    check((await ev(`document.querySelectorAll('#review-prs .pr-row').length`)) === total && (await ev(`document.querySelector('#review-more').getAttribute('aria-expanded')`)) === 'true', `See all: all ${total}`);
+    await click('#review-more'); await sleep(200);
+  }
+  // Count-up: the hero number's text is its real value from the first frame (the moving figure is drawn by CSS).
+  check(/^[\d,.]+ (kg|lb)$|^\d+ of \d+$|^[±+−][\d.,]+ /.test(await text('.review .review-item:first-child .num')), `the hero number’s text is final at once (“${await text('.review .review-item:first-child .num')}”)`);
+  // The bottom nav: a raised, semi-opaque bar with a hairline; the active tab in a clear pill.
+  check(await ev(`(()=>{ const bar = getComputedStyle(document.querySelector('.tabbar')); const on = getComputedStyle(document.querySelector('.tabbar a[aria-current="page"] .tab-pill')); const off = getComputedStyle(document.querySelector('.tabbar a:not([aria-current]) .tab-pill'));
+    return /inset|0px -1px/.test(bar.boxShadow) && (/blur/.test(bar.backdropFilter || bar.webkitBackdropFilter || '') || /rgba/.test(bar.backgroundColor)) && on.backgroundColor !== off.backgroundColor && parseFloat(on.width) >= 60; })()`), 'nav: semi-opaque, blurred, a top hairline; the active tab in a pill');
+  for (const width of [320, 360, 412]) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 780, deviceScaleFactor: 2, mobile: true });
+    await go('#/plan'); await go('#/'); await sleep(600);
+    const sm = await small44('.cal-view');
+    check((await ev('document.documentElement.scrollWidth <= innerWidth')) && !(await overflowing()).length && !sm.length, `${width} px Calendar: no sideways scroll, controls ≥ 44 px${sm.length ? ` (${J(sm)})` : ''}`);
+    check(await ev(`[...document.querySelectorAll('.month-stats .stat-tile, .review .review-item')].every(t => [...t.querySelectorAll('*')].every(e => e.getBoundingClientRect().right <= t.getBoundingClientRect().right + 1))`), `${width} px: nothing spills out of a tile`);
+    await ev(`document.querySelector('.review-card').scrollIntoView({ block: 'start' }); window.scrollBy(0, -70); true`); await sleep(200);
+    await shot(`113-ui-review-${width}`);
+  }
+  await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+  await ev('window.scrollTo(0, 0); true');
+  await shot('114-ui-calendar');
+  // Progress: the summary as the hero card; 1W / 1M / 3M / All; the area has a gradient; a dashed, recessive grid.
+  // An exercise with at least 3 sessions, so there is a line chart to look at.
+  const key3 = await ev(`Promise.all([import('./js/store.js'), import('./js/stats.js'), import('./js/dates.js')]).then(([m, st, d]) => [...st.exerciseUsage(m.allSessions(), d.todayISO()).values()].sort((a, b) => b.count - a.count)[0]?.key ?? '')`);
+  await go(`#/progress/${encodeURIComponent(key3)}`); await sleep(900);
+  check(await exists('.progress-hero.hero') && (await px('.progress-hero .stat:first-child .stat-v', 'fontSize')) >= 40, 'Progress: the summary is the hero card with a big number');
+  check(J(await ev(`[...document.querySelectorAll('[aria-label="Time range"] .seg-btn')].map(b => b.textContent)`)) === J(['1W', '1M', '3M', 'All']), 'chart range: 1W, 1M, 3M, All');
+  await ev(`[...document.querySelectorAll('[aria-label="Time range"] .seg-btn')].find(b => b.textContent === 'All').click(); true`); await sleep(500);
+  check(await ev(`(()=>{ const a = document.querySelector('.chart .area'); const g = document.querySelector('.chart .grid'); return !!a && /url\\(/.test(a.style.fill) && !!document.querySelector(a.style.fill.match(/#[\\w-]+/)[0] + ' stop') && getComputedStyle(g).strokeDasharray !== 'none'; })()`), 'the area under the line is a gradient; the grid is dashed and faint');
+  await shot('115-ui-progress');
+  for (const width of [320, 412]) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 780, deviceScaleFactor: 2, mobile: true });
+    await go('#/plan'); await go('#/progress'); await sleep(700);
+    check((await ev('document.documentElement.scrollWidth <= innerWidth')) && !(await small44('.progress-hero')).length, `${width} px Progress hero: fits, controls ≥ 44 px`);
+  }
+  await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+  // The weekly bars (Consistency): the current week highlighted, the others muted, rounded ends.
+  await go('#/progress/~consistency'); await sleep(800);
+  if (await exists('.chart .bar-done')) check(await ev(`(()=>{ const b = [...document.querySelectorAll('.chart .bar-done')]; return b.at(-1).classList.contains('current') && b.slice(0, -1).every(x => x.classList.contains('muted')) && Number(b.at(-1).getAttribute('rx')) > 2; })()`), 'weekly bars: the latest week highlighted, the rest muted, rounded ends');
+  // The workout: the current set highlighted (and said for screen readers); it moves on when ticked.
+  await go(`#/day/${TODAY}`); await sleep(700);
+  const curOf = () => ev(`(()=>{ const c = document.querySelectorAll('.set-row.current'); return c.length === 1 ? [c[0].closest('.ex').dataset.exid, [...c[0].parentElement.children].indexOf(c[0]), c[0].getAttribute('aria-current')] : c.length; })()`);
+  const curState = () => ev(`(()=>{ const r = document.querySelector('.set-row.current'); const w = document.querySelector('.warmup-tick');
+    return { warmupTicked: w ? w.getAttribute('aria-checked') === 'true' : null, enabled: r ? !r.querySelector('.tick').disabled : null, at: r ? [...r.parentElement.children].indexOf(r) : null,
+      weight: r?.querySelector('[data-fkey$=":w"]')?.value ?? null, reps: r?.querySelector('[data-fkey$=":r"]')?.value ?? null, tickKey: r?.querySelector('.tick').dataset.fkey ?? null }; })()`);
+  const c1 = await curOf();
+  // Today's sets wait for the warm-up tick: tick it first (and untick it after), the way a user would.
+  const warm = await ev(`(()=>{ const t = document.querySelector('.warmup-tick'); if (t && t.getAttribute('aria-checked') !== 'true') { t.click(); return true; } return false; })()`);
+  await sleep(500);
+  if (Array.isArray(c1)) {
+    check(c1[2] === 'step' && (await ev(`/inset/.test(getComputedStyle(document.querySelector('.set-row.current')).boxShadow)`)), `the current set is outlined and marked (aria-current=step) (${J(c1)})`);
+    // A set with no weight or reps can't be ticked (the app asks for them): type them first, as a user would.
+    let before = await curState();
+    if (!before.weight) await typeInto('.set-row.current [data-fkey$=":w"]', '20');
+    if (!before.reps) await typeInto('.set-row.current [data-fkey$=":r"]', '8');
+    await sleep(200);
+    before = await curState();
+    const errs0 = consoleErrors.length;
+    console.log(`INFO  before the tick: ${J(before)}`);
+    await ev(`document.querySelector('.set-row.current .tick').click(); true`); await sleep(500);
+    const after = await ev(`(()=>{ const t = document.querySelector(${J(`[data-fkey="${before.tickKey}"]`)}); const r = document.querySelector('.set-row.current');
+      return { checked: t ? t.getAttribute('aria-pressed') : null, at: r ? [r.closest('.ex').dataset.exid, [...r.parentElement.children].indexOf(r)] : null, toast: [...document.querySelectorAll('#toasts .toast')].filter(x => !x.hidden).map(x => x.textContent).join(' | ') }; })()`);
+    console.log(`INFO  after the tick: ${J({ ...after, consoleErrors: consoleErrors.slice(errs0) })}`);
+    await ev(`import('./js/timer.js').then(t => { t.stopRest(); return true; })`);
+    const c2 = await curOf();
+    check(Array.isArray(c2) && J(c2) !== J(c1), `ticked: the highlight moves to the next set (${J(c1)} → ${J(c2)})`);
+    if (after.checked === 'true') { await ev(`document.querySelector(${J(`[data-fkey="${before.tickKey}"]`)})?.click(); true`); await sleep(400); }
+    await ev(`import('./js/timer.js').then(t => { t.stopRest(); return true; })`);
+  } else check(c1 === 0, 'no set left today: nothing highlighted');
+  if (warm) { await ev(`document.querySelector('.warmup-tick')?.click(); true`); await sleep(400); }
+  // Reduced motion: no count-up.
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: THEME }, { name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await go('#/progress'); await sleep(50);
+  check(!(await exists('.counting')), 'reduced motion: no count-up');
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: THEME }] });
 }
 
 // ---------------- home-screen icon (a preview page: the real launcher draws the installed icon) ----------------

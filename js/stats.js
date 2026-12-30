@@ -265,6 +265,7 @@ export function prsForSession(sessions, session, today) {
     if (best && rec.e1rm && best.e > rec.e1rm.value + 1e-9) {
       tag(best.i, 'Best est. 1RM');
       info.lines.push(`New best est. 1RM ${fmtWU(best.e, 1)} (was ${fmtW(rec.e1rm.value, 1)})`);
+      info.e1rm = { value: best.e, was: rec.e1rm.value }; // 1.25.0: the numbers behind the line (kg), for the review's PR rows
     }
 
     const byWeight = new Map(); // weight → buckets beaten, to keep the message short
@@ -282,6 +283,7 @@ export function prsForSession(sessions, session, today) {
     for (const [k, buckets] of byWeight) {
       const [w, was] = k.split('|').map(Number);
       info.lines.push(`Heaviest ${fmtWU(w)} for ${buckets.join('/')} reps (was ${fmtW(was)})`);
+      (info.heaviest ??= []).push({ weight: w, was, buckets });
     }
     if (info.lines.length) result.set(ex.id, info);
   }

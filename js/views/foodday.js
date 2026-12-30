@@ -8,7 +8,7 @@
 //      Each entry: its category tile, name (2 lines at most), "1 serving, 250 kcal", macro chips, kcal, a −/+ stepper and ⋯
 //   6. this week: slim bars, today outlined, over-target bars amber AND outlined, the dashed target line, one caption
 //   7. a floating + (above the bottom nav) that opens the add sheet (foodpicker.js), where quick add and Frequent now live
-import { h, icon, toast, sheet, fill } from '../ui.js';
+import { h, icon, toast, sheet, fill, countUp } from '../ui.js';
 import * as store from '../store.js';
 import {
   dayTotals, entryTotals, lineText, normalizeEntry, groupBySection, sectionOf, sectionAt, SECTIONS, SECTION_LABELS,
@@ -83,14 +83,15 @@ export function renderFood(root, dateArg) {
     const unit = proteinOnly ? 'g' : 'kcal';
     const fmt = (n) => (proteinOnly ? one.format(n) : int.format(n));
     const st = ringState(eaten, target);
+    const shown = st ? (st.over ? st.by : st.remaining) : eaten;
     const centre = h('span', { class: 'ring-num food-ring-num', id: 'food-left', 'aria-hidden': 'true' },
-      h('strong', { class: 'num' }, fmt(st ? (st.over ? st.by : st.remaining) : eaten)),
+      firstDraw ? countUp(h('strong', { class: 'num' }, fmt(shown)), shown, (v) => fmt(Math.round(v)), `food-ring-${date}`) : h('strong', { class: 'num' }, fmt(shown)),
       h('small', {}, `${unit} ${st ? (st.over ? 'over' : 'left') : 'eaten'}`));
     const said = st
       ? `${fmt(eaten)} of ${fmt(target)} ${unit}${proteinOnly ? ' protein' : ''}: ${st.over ? `${fmt(st.by)} over` : `${fmt(st.remaining)} left`}`
       : `${fmt(eaten)} ${unit}${proteinOnly ? ' protein' : ''} eaten, no target`;
     const stat = (id, label, value) => h('div', { class: 'food-stat', id }, h('dt', {}, label), h('dd', { class: 'num' }, value));
-    return h('section', { class: 'card food-band', id: 'food-band', 'aria-label': `Food on ${formatDayTitle(date)}` },
+    return h('section', { class: 'card hero food-band', id: 'food-band', 'aria-label': `Food on ${formatDayTitle(date)}` },
       h('nav', { class: 'food-datenav', 'aria-label': 'Day' },
         h('button', { class: 'icon-btn food-day-step', type: 'button', 'aria-label': `Previous day, ${formatDayTitle(addDays(date, -1))}`, dataset: { fkey: 'prev' }, onclick: () => go(addDays(date, -1)) }, icon('chevL')),
         h('button', {

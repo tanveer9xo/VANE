@@ -5,6 +5,7 @@ import { h } from './ui.js';
 import { parseISODate, formatShort } from './dates.js';
 
 const NS = 'http://www.w3.org/2000/svg';
+let gradN = 0; // unique ids for each chart's gradient
 function s(tag, attrs = {}) {
   const el = document.createElementNS(NS, tag);
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
@@ -99,9 +100,18 @@ export function lineChart(points, { label = 'Chart', format = String, valueName 
     const path = lineVals.map((v, i) => (v == null ? null : `${x(ts[i]).toFixed(1)},${y(v).toFixed(1)}`)).filter(Boolean);
     if (path.length > 1) {
       if (!twoEncodings) {
+        // 1.25.0: a soft gradient under the line (stronger at the top, fading to nothing at the axis).
+        const id = `area-grad-${++gradN}`;
+        const defs = s('defs');
+        const grad = s('linearGradient', { id, x1: 0, y1: 0, x2: 0, y2: 1 });
+        grad.append(s('stop', { offset: '0%', class: 'grad-top' }), s('stop', { offset: '100%', class: 'grad-bottom' }));
+        defs.append(grad);
+        svg.append(defs);
         const base = (pad.t + ih).toFixed(1);
         const xs = lineVals.map((v, i) => x(ts[i]).toFixed(1));
-        svg.append(s('path', { d: `M${xs[0]},${base}L${path.join('L')}L${xs.at(-1)},${base}Z`, class: 'area' }));
+        const area = s('path', { d: `M${xs[0]},${base}L${path.join('L')}L${xs.at(-1)},${base}Z`, class: 'area' });
+        area.style.fill = `url(#${id})`; // CSSOM (allowed by the CSP), so it wins over the stylesheet's fill
+        svg.append(area);
       }
       svg.append(s('path', { d: `M${path.join('L')}`, class: 'line' }));
     }
@@ -116,6 +126,13 @@ export function lineChart(points, { label = 'Chart', format = String, valueName 
         t.textContent = 'PR';
         svg.append(t);
       });
+    }
+    // 1.25.0: the peak labelled too, when it isn't the latest point (a small "Peak" tag over it).
+    const peak = points.reduce((b, p, i) => (p.value > points[b].value ? i : b), 0);
+    if (!twoEncodings && points.length > 2 && peak !== points.length - 1 && !(prLabels && points[peak].highlight)) {
+      const t = s('text', { x: x(ts[peak]), y: y(points[peak].value) - 10, class: 'peak-label', 'text-anchor': 'middle' });
+      t.textContent = `Peak ${format(points[peak].value)}`;
+      svg.append(t);
     }
     // Direct label on the latest value (the line's, when there is one).
     const li = points.length - 1;
@@ -228,8 +245,10 @@ export function weekBars(weeks, { label = 'Planned and done sessions per week', 
     svg.append(cursor);
     weeks.forEach((w, i) => {
       const x = cx(i) - bw / 2;
-      if (w.planned) svg.append(s('rect', { x, y: y(w.planned), width: bw, height: ih - (y(w.planned) - pad.t), rx: 3, class: 'bar-plan' }));
-      if (w.done) svg.append(s('rect', { x: x + 1.5, y: y(w.done), width: Math.max(1, bw - 3), height: ih - (y(w.done) - pad.t), rx: 2, class: `bar-done${w.partial ? ' partial' : ''}` }));
+      // 1.25.0: rounded ends; the latest week stands out, the others are muted (and its number is labelled).
+      const cur = i === weeks.length - 1 ? ' current' : ' muted';
+      if (w.planned) svg.append(s('rect', { x, y: y(w.planned), width: bw, height: ih - (y(w.planned) - pad.t), rx: Math.min(6, bw / 2), class: `bar-plan${cur}` }));
+      if (w.done) svg.append(s('rect', { x: x + 1.5, y: y(w.done), width: Math.max(1, bw - 3), height: ih - (y(w.done) - pad.t), rx: Math.min(5, (bw - 3) / 2), class: `bar-done${w.partial ? ' partial' : ''}${cur}` }));
     });
     const last = weeks.at(-1);
     const end = s('text', { x: cx(weeks.length - 1) + bw / 2 + 6, y: y(Math.max(last.planned, last.done)) + 4, class: 'end-label' });
@@ -313,7 +332,7 @@ export function dayBars(points, { label = 'Chart', format = String, valueName = 
     }
     points.forEach((p, i) => {
       if (p.value == null) return;
-      svg.append(s('rect', { x: pad.l + slot * i + (slot - bw) / 2, y: y(p.value), width: bw, height: Math.max(0, ih - (y(p.value) - pad.t)), rx: 2, class: 'bar-done' }));
+      svg.append(s('rect', { x: pad.l + slot * i + (slot - bw) / 2, y: y(p.value), width: bw, height: Math.max(0, ih - (y(p.value) - pad.t)), rx: Math.min(5, bw / 2), class: `bar-done${i === points.length - 1 ? ' current' : ' muted'}` }));
     });
     if (target != null) svg.append(s('line', { x1: pad.l, x2: W - pad.r, y1: y(target), y2: y(target), class: 'target-line' }));
     [0, points.length - 1].filter((v, i, a) => a.indexOf(v) === i && points[v]).forEach((i, n) => {

@@ -1484,6 +1484,19 @@ export function renderDay(root, date) {
         btn.setAttribute('aria-label', labels ? `${base}, new PR: ${labels.join(', ')}` : base);
       });
     });
+    // 1.25.0: the current set: the first one not done, in the first exercise (in the order shown) with sets left.
+    // Today only; it's marked for screen readers too (aria-current="step").
+    let cur = null;
+    if (date === today) {
+      for (const card of exList?.querySelectorAll('.ex') ?? []) {
+        const ex = session.exercises.find((e) => e.id === card.dataset.exid);
+        if (!ex || isCardioExercise(ex) || card.classList.contains('collapsed')) continue;
+        const j = ex.sets.findIndex((x) => !x.done);
+        if (j >= 0) { cur = card.querySelectorAll('.set-row')[j] ?? null; break; }
+      }
+    }
+    exList?.querySelectorAll('.set-row.current').forEach((row) => { if (row !== cur) { row.classList.remove('current'); row.removeAttribute('aria-current'); } });
+    if (cur) { cur.classList.add('current'); cur.setAttribute('aria-current', 'step'); }
     if (barEls) {
       const { done, total, text, short } = dayCount(session); // sets, or "1 of 1 cardio" on a day with no sets (1.21)
       const nPR = prSetCount(prs);

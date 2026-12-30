@@ -1,6 +1,6 @@
 // Progress tab: Charts / Records / Body.
 //   #/progress[/<exercise key>]   #/progress/~records   #/progress/~body[/YYYY-MM-DD]   #/progress/~consistency
-import { h, icon } from '../ui.js';
+import { h, icon, countUp } from '../ui.js';
 import { typeColor } from '../types.js';
 import { groupIcon, equipmentLabel } from '../muscles.js';
 import * as store from '../store.js';
@@ -20,9 +20,11 @@ import { renderConsistency } from './consistency.js';
 import { renderBodyMap } from './bodymap.js';
 import { renderFoodWeek } from './foodweek.js';
 
+// 1.25.0: 1W / 1M / 3M / All (a saved 1Y from before reads as All).
 const RANGES = [
+  { id: '1w', label: '1W', days: 7 },
+  { id: '1m', label: '1M', days: 30 },
   { id: '3m', label: '3M', days: 91 },
-  { id: '1y', label: '1Y', days: 365 },
   { id: 'all', label: 'All', days: null },
 ];
 const METRICS = [
@@ -207,7 +209,7 @@ function renderCharts(view, list, usage, arg, today) {
   let showAll = false;
 
   function draw() {
-    const range = RANGES.find((r) => r.id === rangeId) ?? RANGES[2];
+    const range = RANGES.find((r) => r.id === rangeId) ?? RANGES.at(-1);
     const metric = metrics.find((m) => m.id === metricId) ?? metrics[0];
     const from = range.days ? addDays(today, -range.days) : '';
     const hist = all.filter((x) => x.date >= from);
@@ -259,9 +261,11 @@ function renderCharts(view, list, usage, arg, today) {
     // Every session, newest first (the first 15 until you ask for all).
     const sessions = [...all].reverse();
     const visible = showAll ? sessions : sessions.slice(0, 15);
+    // 1.25.0: the summary is the screen's hero card: the first figure big, the rest as inset tiles, the trend with it.
+    const lead = stats.firstElementChild?.querySelector('dd.num');
+    if (lead && !bodyweightOnly) countUp(lead, toShownW(sum.best.e1rm), (v) => `${fmtNum(Math.round(v * 10) / 10, 1)} ${wUnit()}`, `progress-${current.key}`);
     body.replaceChildren(
-      stats,
-      trendRow,
+      h('section', { class: `card hero progress-hero t-${slugOf(current)}`, 'aria-label': `${exName(current.name)}: summary` }, stats, trendRow),
       h('section', { class: `card chart-section t-${slugOf(current)}`, 'aria-labelledby': 'chart-h' },
         h('h2', { id: 'chart-h' }, title),
         filters,
